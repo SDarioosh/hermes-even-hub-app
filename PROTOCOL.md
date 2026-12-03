@@ -18,6 +18,8 @@ Discriminator field: `t` (string, required on every frame)
 | `stop`            | _(none)_                            | Interrupt the active assistant turn. |
 | `audio.start`     | _(none)_                            | Begin streaming PCM audio (see Binary Frames below). |
 | `audio.stop`      | _(none)_                            | End PCM audio stream. |
+| `models.list`     | _(none)_                            | Ask for the model choices (only when `hello.ok` `caps.models` is true). |
+| `model.set`       | `provider: string`, `model: string` | Switch the glasses' chats to this model (Hermes `/model … --session`). |
 
 ---
 
@@ -34,6 +36,8 @@ Discriminator field: `t` (string, required on every frame)
 | `tool.start` | `name: string`, `label?: string`, `emoji?: string`              | A tool invocation has started. `label` and `emoji` are optional and omitted from the frame when empty. |
 | `tool.end`   | `name: string`, `ok: boolean`                                   | A tool invocation completed. `ok=false` indicates failure. |
 | `turn.done`  | _(none)_                                                        | The assistant turn is complete; no further `assistant` or `tool.*` frames will arrive for this turn. |
+| `models`     | `current: {model, provider}`, `providers: {slug, name, current, models[], total}[]`, `note?: string` | Model choices, current provider first (at most 19 providers × 19 models). Empty `providers` with `note` when Hermes had no list. |
+| `model`      | `ok: boolean`, `text: string`                                   | Result of `model.set` (Hermes's confirmation or refusal). The app then sends `models.list` to refresh the current model. |
 | `error`      | `msg: string`                                                   | An error occurred on the server side. |
 
 ### `SessionItem` shape

@@ -11,6 +11,19 @@ export type HistoryItem =
   | { kind: "assistant"; text: string }
   | { kind: "banner"; text: string };
 
+export interface ModelProvider {
+  slug: string;
+  name: string;
+  current: boolean;
+  models: string[];
+  total: number;
+}
+
+export interface CurrentModel {
+  model: string;
+  provider: string;
+}
+
 export type ServerMsg =
   | { t: "hello.ok"; caps: Record<string, unknown>; active: string | null }
   | { t: "sessions"; items: SessionItem[]; active: string | null }
@@ -22,6 +35,8 @@ export type ServerMsg =
   | { t: "tool.start"; name: string; label?: string; emoji?: string }
   | { t: "tool.end"; name: string; ok: boolean }
   | { t: "turn.done" }
+  | { t: "models"; current: CurrentModel; providers: ModelProvider[]; note?: string }
+  | { t: "model"; ok: boolean; text: string }
   | { t: "error"; msg: string };
 
 const SERVER_TYPES = new Set([
@@ -35,6 +50,8 @@ const SERVER_TYPES = new Set([
   "tool.start",
   "tool.end",
   "turn.done",
+  "models",
+  "model",
   "error",
 ]);
 
@@ -52,6 +69,11 @@ export const sessionsNew = (title?: string) =>
 export const textMsg = (text: string) => JSON.stringify({ t: "text", text });
 
 export const stopMsg = () => JSON.stringify({ t: "stop" });
+
+export const modelsList = () => JSON.stringify({ t: "models.list" });
+
+export const modelSet = (provider: string, model: string) =>
+  JSON.stringify({ t: "model.set", provider, model });
 
 export const audioStart = () => JSON.stringify({ t: "audio.start" });
 export const audioStop = () => JSON.stringify({ t: "audio.stop" });

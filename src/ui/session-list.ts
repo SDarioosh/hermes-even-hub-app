@@ -77,6 +77,12 @@ function formatSessionRow(item: SessionItem, active: string | null, nowSeconds: 
   return truncateBytes(prefix + title, MAX_ITEM_BYTES);
 }
 
+/** One list row that fits the glasses: width, characters and the 63-byte item limit. */
+export function fitRow(text: string, prefix = ""): string {
+  const body = truncateTitle(text, LIST_ROW_WIDTH_PX - getTextWidth(prefix), MAX_ITEM_CHARS - prefix.length);
+  return truncateBytes(prefix + body, MAX_ITEM_BYTES);
+}
+
 function compactAge(updated: number, nowSeconds: number): string {
   const seconds = activityTime(updated);
   if (seconds <= 0) return "--";
