@@ -1,8 +1,7 @@
 import type { AppState } from "../state/store";
 import { modelSet, modelsList, sessionsNew, sessionsSwitch, textMsg, sessionsList } from "../protocol";
-import { sessionForListIndex } from "../ui/session-list";
 import { nextThreadViewportCursor, previousThreadViewportIndex } from "../ui/stream";
-import { MODEL_ROW_ID } from "../ui/views";
+import { MODEL_ROW_ID, MORE_ROW_ID, NEWER_ROW_ID, buildListView } from "../ui/views";
 
 export type Gesture = "click" | "doubleClick" | "scrollUp" | "scrollDown";
 
@@ -31,6 +30,8 @@ const enterSession = (s: AppState, active: string | null): AppState => ({
  */
 export interface ListSnapshot {
   ids: (string | null)[];
+  /** The session-list page that was drawn, when the snapshot is the session list. */
+  page?: number;
 }
 
 const toList = (s: AppState): AppState => ({ ...s, screen: "list", models: { ...s.models, provider: null } });
@@ -51,25 +52,33 @@ function dispatchPicker(s: AppState, g: Gesture, index?: number, shown?: ListSna
   const provider = s.models.provider;
   if (!provider) return { state: s, effects: [] };
   return {
-    state: { ...toList(s), models: { ...s.models, provider: null, switching: true, note: "" } },
+    state: {
+      ...toList(s),
+      models: { ...s.models, provider: null, switching: true, note: "", requested: { provider, model: id }, failed: "" },
+    },
     effects: [{ kind: "send", frame: modelSet(provider, id) }],
   };
 }
 
 export function dispatch(s: AppState, g: Gesture, index?: number, shown?: ListSnapshot): DispatchResult {
+  if (s.notice) s = { ...s, notice: "" }; // a gesture acknowledges the last error
   if (s.screen === "providers" || s.screen === "models") return dispatchPicker(s, g, index, shown);
   if (s.screen === "list") {
     if (!s.sessionsLoaded) return { state: s, effects: [] };
     if (g === "click") {
       const i = index ?? 0; // proto3 omits index 0 → undefined means the ＋New row
-      if (i === 0) return { state: enterSession(s, null), effects: [{ kind: "send", frame: sessionsNew() }] };
       // Falls back to live state when no snapshot is supplied, so existing
       // callers keep their current behaviour.
-      const id = shown
-        ? shown.ids[i] ?? null
-        : s.modelsSupported
-          ? (i === 1 ? MODEL_ROW_ID : sessionForListIndex(s.sessions.items, i - 1)?.id ?? null)
-          : sessionForListIndex(s.sessions.items, i)?.id ?? null;
+      const view = shown ?? buildListView(s);
+      if (i === 0 && view.ids[0] === null) {
+        return { state: enterSession(s, null), effects: [{ kind: "send", frame: sessionsNew() }] };
+      }
+      const id = view.ids[i] ?? null;
+      if (id === MORE_ROW_ID || id === NEWER_ROW_ID) {
+        const from = view.page ?? s.listPage;
+        const page = Math.max(0, from + (id === MORE_ROW_ID ? 1 : -1));
+        return { state: { ...s, listPage: page }, effects: [] };
+      }
       if (id === MODEL_ROW_ID) {
         if (s.models.switching) return { state: s, effects: [] };
         return {
@@ -107,6 +116,8 @@ export function dispatch(s: AppState, g: Gesture, index?: number, shown?: ListSn
     return { state: s, effects: [] };
   }
   if (s.phase === "review") {
+    // Sending while offline would drop the message and leave "thinking…" forever.
+    if (g === "click" && s.pending && s.conn !== "connected") return { state: s, effects: [] };
     if (g === "click" && s.pending) {
       const text = s.pending.transcript;
       return {

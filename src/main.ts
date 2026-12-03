@@ -28,6 +28,9 @@ const fireAndForget = (p: Promise<unknown>): void => { void p.catch(() => {}); }
  */
 const LIST_SCROLL_GRACE_MS = 8_000;
 
+/** Longer than the bridge's 30 s wait for Hermes's /model reply. */
+const MODEL_SWITCH_TIMEOUT_MS = 35_000;
+
 async function boot(): Promise<void> {
   const root = document.querySelector<HTMLElement>("#app");
   if (!root) throw new Error("Missing #app root");
@@ -212,9 +215,19 @@ async function boot(): Promise<void> {
     if (isListScreen(state) && (g === "scrollUp" || g === "scrollDown")) lastListScrollAt = Date.now();
 
     // Resolve the tap against what is ON SCREEN — the list re-sorts underneath us.
+    const wasSwitching = state.models.switching;
+    const prevPage = state.listPage;
     const r = dispatch(state, g, index, shownList);
     state = r.state;
+    if (state.models.switching && !wasSwitching) armSwitchTimeout();
     for (const e of r.effects) runEffect(e);
+    if (state.screen === "list" && prevScreen === "list" && state.listPage !== prevPage) {
+      // A page turn is the wearer's own action: draw it now, past the scroll grace.
+      shownList = buildListView(state);
+      visibleListRows = shownList.rows;
+      listRendered = true;
+      await showListPage(bridge, visibleListRows);
+    }
     if (state.screen !== prevScreen) {
       // A scroll on the previous screen must not hold back this one's first update.
       lastListScrollAt = 0;
@@ -232,11 +245,24 @@ async function boot(): Promise<void> {
     scheduleRender(state);
   }
 
+  /** A switch whose answer never comes (lost frame, bridge restart) must not lock the row. */
+  let switchTimer: ReturnType<typeof setTimeout> | undefined;
+  function armSwitchTimeout(): void {
+    clearTimeout(switchTimer);
+    switchTimer = setTimeout(() => {
+      if (!state.models.switching) return;
+      state = { ...state, models: { ...state.models, switching: false, note: "no answer from Hermes" } };
+      client.send(modelsList());
+      scheduleRender(state);
+    }, MODEL_SWITCH_TIMEOUT_MS);
+  }
+
   let torn = false;
   function teardown(): void {
     if (torn) return;
     torn = true;
     off();
+    clearTimeout(switchTimer);
     void capture.stop();
     stopSessionsRetry();
     client.disconnect();
