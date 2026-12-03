@@ -2,7 +2,7 @@ import type { EvenAppBridge } from "@evenrealities/even_hub_sdk";
 import type { AppState, StreamItem } from "../state/store";
 import { barText, connDot, isHistoryLoading } from "../state/store";
 import { IDS, setText, showListPage, showLoadingPage } from "./render";
-import { LOADING_SESSIONS_ROW, orderedSessions, sessionListRows, truncateTitle } from "./session-list";
+import { LOADING_SESSIONS_ROW, fitRow, orderedSessions, sessionListRows, truncateTitle } from "./session-list";
 import { currentThreadViewport } from "./stream";
 
 export function truncateRow(title: string): string {
@@ -26,12 +26,62 @@ export interface ListView {
   ids: (string | null)[];
 }
 
+/** The id of the "Model: …" row in a ListView; no session id can be this. */
+export const MODEL_ROW_ID = "\u0000model";
+// ASCII: the glasses font has no arrow glyphs and drops them silently.
+export const BACK_ROW = "< Back";
+
 export function buildListView(s: AppState, nowSeconds?: number): ListView {
   if (!s.sessionsLoaded) return { rows: [LOADING_SESSIONS_ROW], ids: [null] };
+  const [newRow, ...sessionRows] = sessionListRows(s.sessions.items, s.sessions.active, nowSeconds);
+  const sessionIds = orderedSessions(s.sessions.items).map((i) => i.id);
+  if (!s.modelsSupported) return { rows: [newRow, ...sessionRows], ids: [null, ...sessionIds] };
   return {
-    rows: sessionListRows(s.sessions.items, s.sessions.active, nowSeconds),
-    ids: [null, ...orderedSessions(s.sessions.items).map((i) => i.id)],
+    rows: [newRow, modelRowText(s), ...sessionRows],
+    ids: [null, MODEL_ROW_ID, ...sessionIds],
   };
+}
+
+export function modelRowText(s: AppState): string {
+  if (s.models.switching) return fitRow("Model: switching…");
+  const current = s.models.current?.model;
+  return fitRow(`Model: ${current || "…"}`);
+}
+
+/**
+ * The model picker's two levels, as list rows. Row 0 is always Back; `ids[i]` is
+ * the provider slug (providers screen) or model id (models screen) for row `i`,
+ * or null for a row that does nothing (Back, loading, a note).
+ */
+export function buildPickerView(s: AppState): ListView {
+  const m = s.models;
+  if (!m.loaded) return { rows: [BACK_ROW, "loading models…"], ids: [null, null] };
+  if (s.screen === "models") {
+    const p = m.providers.find((x) => x.slug === m.provider);
+    if (!p) return { rows: [BACK_ROW], ids: [null] };
+    const cur = m.current;
+    return {
+      rows: [BACK_ROW, ...p.models.map((id) =>
+        fitRow(id, cur && cur.provider === p.slug && cur.model === id ? "● " : "  "))],
+      ids: [null, ...p.models],
+    };
+  }
+  if (m.providers.length === 0) {
+    return { rows: [BACK_ROW, fitRow(m.note.split("\n")[0] || "no models available")], ids: [null, null] };
+  }
+  return {
+    rows: [BACK_ROW, ...m.providers.map((p) => fitRow(p.name, p.current ? "● " : "  "))],
+    ids: [null, ...m.providers.map((p) => p.slug)],
+  };
+}
+
+/** Screens drawn as a native list (and resolved through a ListView snapshot). */
+export function isListScreen(s: AppState): boolean {
+  return s.screen !== "session";
+}
+
+export function buildScreenView(s: AppState, nowSeconds?: number): ListView {
+  return s.screen === "list" ? buildListView(s, nowSeconds) : buildPickerView(s);
 }
 
 export function listRows(s: AppState, nowSeconds?: number): string[] {

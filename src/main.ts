@@ -4,11 +4,11 @@ import { loadBridgeDefaults } from "./config";
 import { BridgeClient } from "./net/ws-client";
 import { initialState, reduce, type AppState } from "./state/store";
 import { createLoadingStartup, createSetupStartup, showListPage, showLoadingPage, showSessionPage } from "./ui/render";
-import { loadingText, renderSession, buildListView, type ListView } from "./ui/views";
+import { loadingText, renderSession, buildListView, buildScreenView, isListScreen, type ListView } from "./ui/views";
 import { renderPhoneSetup } from "./ui/phone";
 import { routeEvent, type ListSelection } from "./input/router";
 import { dispatch, type Gesture, type Effect } from "./input/dispatch";
-import { sessionsList } from "./protocol";
+import { modelsList, sessionsList } from "./protocol";
 import { serializeLatest } from "./util/coalesce";
 import { createCapture } from "./audio/capture";
 import {
@@ -35,6 +35,12 @@ async function boot(): Promise<void> {
   const bridge = await waitForEvenAppBridge();
   const defaults = loadBridgeDefaults();
   let profile = await loadConnectionProfile(bridge);
+  // Dev only (the simulator has no way to fill the phone form): connect with the
+  // .env.local defaults when no profile is saved. Never in a packed build.
+  if (!profile && import.meta.env.DEV && import.meta.env.VITE_BRIDGE_AUTOCONNECT === "1"
+      && defaults.url && defaults.token) {
+    profile = { url: defaults.url, token: defaults.token, updatedAt: Date.now() };
+  }
   let state: AppState = initialState();
   let phoneErrors: string[] = [];
   let glassesView: "setup" | "list" = profileIsReady(profile) ? "list" : "setup";
@@ -56,12 +62,12 @@ async function boot(): Promise<void> {
 
   const scheduleRender = serializeLatest(async (s: AppState) => {
     if (glassesView === "setup") return;
-    if (s.screen === "list") {
-      if (!s.sessionsLoaded) {
+    if (isListScreen(s)) {
+      if (s.screen === "list" && !s.sessionsLoaded) {
         await showLoadingPage(bridge, loadingText(s));
         return;
       }
-      const next = buildListView(s);
+      const next = buildScreenView(s);
       // A list cannot be updated in place, so every render is a full rebuild —
       // and a rebuild throws away the native scroll position and selection.
       // Two guards, because `sessions` frames arrive on their own schedule and
@@ -136,7 +142,11 @@ async function boot(): Promise<void> {
         client.send(sessionsList());
         startSessionsRetry();
         persistActiveSession(m.active);
+        // Learn the current model for the list's "Model: …" row.
+        if (state.modelsSupported) client.send(modelsList());
       }
+      // A switch finished (or was refused): ask again so the row shows what Hermes now uses.
+      if (m.t === "model") client.send(modelsList());
       if (m.t === "sessions") stopSessionsRetry();
       if (m.t === "active") persistActiveSession(m.id);
     },
@@ -199,15 +209,17 @@ async function boot(): Promise<void> {
     }
 
     const prevScreen = state.screen;
-    if (state.screen === "list" && (g === "scrollUp" || g === "scrollDown")) lastListScrollAt = Date.now();
+    if (isListScreen(state) && (g === "scrollUp" || g === "scrollDown")) lastListScrollAt = Date.now();
 
     // Resolve the tap against what is ON SCREEN — the list re-sorts underneath us.
     const r = dispatch(state, g, index, shownList);
     state = r.state;
     for (const e of r.effects) runEffect(e);
     if (state.screen !== prevScreen) {
-      if (state.screen === "list") {
-        shownList = buildListView(state);
+      // A scroll on the previous screen must not hold back this one's first update.
+      lastListScrollAt = 0;
+      if (isListScreen(state)) {
+        shownList = buildScreenView(state);
         visibleListRows = shownList.rows;
         listRendered = true;
         await showListPage(bridge, visibleListRows);

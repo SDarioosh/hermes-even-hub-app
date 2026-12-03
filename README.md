@@ -55,6 +55,27 @@ npm run pack         # Build + package as .ehpk
 npm run test         # Run vitest suite
 ```
 
+## Develop with the simulator (no glasses needed)
+
+The bridge repo ships `scripts/fake_hermes.py`: the real bridge server and adapter with a
+canned Hermes behind them (fixed providers for `/model`, an echo reply, a fixed transcript).
+
+```bash
+# bridge checkout (needs the Hermes gateway package importable, as its gateway tests do)
+HERMES_AGENT_ROOT=~/.hermes/hermes-agent uv run python scripts/fake_hermes.py
+
+# this repo: .env.local
+VITE_BRIDGE_URL=ws://127.0.0.1:8765
+VITE_BRIDGE_TOKEN=dev
+VITE_BRIDGE_AUTOCONNECT=1   # dev server only: skip the phone form the simulator can't fill
+
+npm run dev
+npm run sim           # or drive it headless: --automation-port 9898, then POST /api/input
+```
+
+To test against your real Hermes instead, point `VITE_BRIDGE_URL` at its `wss://….ts.net`
+address and token.
+
 ## Runtime Connection Profile
 
 The phone companion UI stores:
@@ -88,10 +109,21 @@ States: `list → session(idle) → recording → transcribing → review → id
 
 | State | Swipe ↑/↓ | Tap | Double-press |
 |-------|-----------|-----|--------------|
-| **List** | scroll sessions | open highlighted row / `＋New` | **exit app** (system dialog) |
+| **List** | scroll sessions | open highlighted row / `＋New` / `Model:` | **exit app** (system dialog) |
+| **Model · providers** | scroll providers | open a provider's models / `< Back` | back to list |
+| **Model · models** | scroll models | **switch to that model** → list / `< Back` | back to list |
 | **Session · idle** | scroll chat history | **start recording** | back to list |
 | **Session · recording** | — | **stop → transcribe → review** | cancel recording → idle |
 | **Session · review** | ↓ = **redo** (discard, re-arm) | **send** to Hermes | back to list (discard) |
+
+### Choosing a model
+
+When the bridge supports it (`hello.ok` → `caps.models`), the second row of the list is
+`Model: <current>`. Tap it to see the providers your Hermes has keys for (current one marked
+`●`), tap a provider to see its models, and tap a model to switch. The bridge runs Hermes's own
+`/model <model> --provider <provider> --session`, so the choice applies to the glasses' chats
+(new ones included) and never changes Hermes's `config.yaml`. The glasses list holds 20 rows,
+so each provider shows at most 19 models (the current one is always included).
 
 ### Session screen
 

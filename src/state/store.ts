@@ -1,6 +1,7 @@
-import type { HistoryItem, ServerMsg, SessionItem } from "../protocol";
+import type { CurrentModel, HistoryItem, ModelProvider, ServerMsg, SessionItem } from "../protocol";
 
-export type Screen = "list" | "session";
+/** `providers` and `models` are the two levels of the model picker. */
+export type Screen = "list" | "session" | "providers" | "models";
 export type Phase = "idle" | "recording" | "transcribing" | "review";
 export type Turn = "idle" | "thinking" | "working";
 
@@ -17,6 +18,22 @@ export interface AppState {
   pending: { transcript: string } | null;
   turn: Turn;
   scrollPage: number | null; // null = follow latest viewport; number = measured viewport index (held)
+  /** The bridge supports models.list / model.set (hello.ok caps.models). */
+  modelsSupported: boolean;
+  models: ModelsState;
+}
+
+export interface ModelsState {
+  /** True once a `models` frame has arrived. */
+  loaded: boolean;
+  current: CurrentModel | null;
+  providers: ModelProvider[];
+  /** Hermes's text when it had no picker list, or the last switch result. */
+  note: string;
+  /** Provider whose models the second picker level shows. */
+  provider: string | null;
+  /** A model.set was sent and its result has not arrived. */
+  switching: boolean;
 }
 
 export function initialState(): AppState {
@@ -31,6 +48,8 @@ export function initialState(): AppState {
     pending: null,
     turn: "idle",
     scrollPage: null,
+    modelsSupported: false,
+    models: { loaded: false, current: null, providers: [], note: "", provider: null, switching: false },
   };
 }
 
@@ -71,7 +90,24 @@ function patchTool(stream: StreamItem[], name: string, ok: boolean): StreamItem[
 export function reduce(s: AppState, m: ServerMsg): AppState {
   switch (m.t) {
     case "hello.ok":
-      return { ...s, sessions: { ...s.sessions, active: m.active } };
+      return {
+        ...s,
+        sessions: { ...s.sessions, active: m.active },
+        modelsSupported: Boolean(m.caps && (m.caps as Record<string, unknown>).models),
+      };
+    case "models":
+      return {
+        ...s,
+        models: {
+          ...s.models,
+          loaded: true,
+          current: m.current.model ? m.current : s.models.current,
+          providers: m.providers,
+          note: m.providers.length ? "" : (m.note ?? "no models available"),
+        },
+      };
+    case "model":
+      return { ...s, models: { ...s.models, switching: false, note: m.text } };
     case "sessions":
       return {
         ...s,

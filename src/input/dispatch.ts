@@ -1,7 +1,8 @@
 import type { AppState } from "../state/store";
-import { sessionsNew, sessionsSwitch, textMsg, sessionsList } from "../protocol";
+import { modelSet, modelsList, sessionsNew, sessionsSwitch, textMsg, sessionsList } from "../protocol";
 import { sessionForListIndex } from "../ui/session-list";
 import { nextThreadViewportCursor, previousThreadViewportIndex } from "../ui/stream";
+import { MODEL_ROW_ID } from "../ui/views";
 
 export type Gesture = "click" | "doubleClick" | "scrollUp" | "scrollDown";
 
@@ -32,7 +33,31 @@ export interface ListSnapshot {
   ids: (string | null)[];
 }
 
+const toList = (s: AppState): AppState => ({ ...s, screen: "list", models: { ...s.models, provider: null } });
+
+function dispatchPicker(s: AppState, g: Gesture, index?: number, shown?: ListSnapshot): DispatchResult {
+  const back = (): DispatchResult => s.screen === "models"
+    ? { state: { ...s, screen: "providers", models: { ...s.models, provider: null } }, effects: [] }
+    : { state: toList(s), effects: [] };
+  if (g === "doubleClick") return { state: toList(s), effects: [] };
+  if (g !== "click") return { state: s, effects: [] };
+  const i = index ?? 0;
+  if (i === 0) return back();
+  const id = shown?.ids[i] ?? null;
+  if (!id) return { state: s, effects: [] };
+  if (s.screen === "providers") {
+    return { state: { ...s, screen: "models", models: { ...s.models, provider: id } }, effects: [] };
+  }
+  const provider = s.models.provider;
+  if (!provider) return { state: s, effects: [] };
+  return {
+    state: { ...toList(s), models: { ...s.models, provider: null, switching: true, note: "" } },
+    effects: [{ kind: "send", frame: modelSet(provider, id) }],
+  };
+}
+
 export function dispatch(s: AppState, g: Gesture, index?: number, shown?: ListSnapshot): DispatchResult {
+  if (s.screen === "providers" || s.screen === "models") return dispatchPicker(s, g, index, shown);
   if (s.screen === "list") {
     if (!s.sessionsLoaded) return { state: s, effects: [] };
     if (g === "click") {
@@ -40,7 +65,18 @@ export function dispatch(s: AppState, g: Gesture, index?: number, shown?: ListSn
       if (i === 0) return { state: enterSession(s, null), effects: [{ kind: "send", frame: sessionsNew() }] };
       // Falls back to live state when no snapshot is supplied, so existing
       // callers keep their current behaviour.
-      const id = shown ? shown.ids[i] ?? null : sessionForListIndex(s.sessions.items, i)?.id ?? null;
+      const id = shown
+        ? shown.ids[i] ?? null
+        : s.modelsSupported
+          ? (i === 1 ? MODEL_ROW_ID : sessionForListIndex(s.sessions.items, i - 1)?.id ?? null)
+          : sessionForListIndex(s.sessions.items, i)?.id ?? null;
+      if (id === MODEL_ROW_ID) {
+        if (s.models.switching) return { state: s, effects: [] };
+        return {
+          state: { ...s, screen: "providers", models: { ...s.models, provider: null } },
+          effects: [{ kind: "send", frame: modelsList() }],
+        };
+      }
       if (!id) return { state: s, effects: [] };
       return { state: enterSession(s, id), effects: [{ kind: "send", frame: sessionsSwitch(id) }] };
     }
