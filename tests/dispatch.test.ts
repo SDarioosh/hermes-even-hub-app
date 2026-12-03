@@ -101,10 +101,17 @@ describe("dispatch: session recording", () => {
 });
 
 function review(transcript: string): AppState {
-  return { ...initialState(), screen: "session", phase: "review", pending: { transcript } };
+  return { ...initialState(), conn: "connected", screen: "session", phase: "review", pending: { transcript } };
 }
 
 describe("dispatch: session review", () => {
+  it("tap does not send while offline (the message would be dropped)", () => {
+    const s = { ...review("hello"), conn: "reconnecting" };
+    const r = dispatch(s, "click");
+    expect(r.effects).toEqual([]);
+    expect(r.state.phase).toBe("review");
+    expect(r.state.pending).toEqual({ transcript: "hello" });
+  });
   it("tap sends: pushes a user item, clears pending, thinks", () => {
     const r = dispatch(review("add dark mode"), "click");
     expect(r.state.stream).toEqual([{ kind: "user", text: "add dark mode" }]);

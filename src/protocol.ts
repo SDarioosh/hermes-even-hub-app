@@ -37,6 +37,7 @@ export type ServerMsg =
   | { t: "turn.done" }
   | { t: "models"; current: CurrentModel; providers: ModelProvider[]; note?: string }
   | { t: "model"; ok: boolean; text: string }
+  | { t: "ping" }
   | { t: "error"; msg: string };
 
 const SERVER_TYPES = new Set([
@@ -52,6 +53,7 @@ const SERVER_TYPES = new Set([
   "turn.done",
   "models",
   "model",
+  "ping",
   "error",
 ]);
 

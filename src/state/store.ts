@@ -21,6 +21,10 @@ export interface AppState {
   /** The bridge supports models.list / model.set (hello.ok caps.models). */
   modelsSupported: boolean;
   models: ModelsState;
+  /** A bridge error to show in the status bar until the wearer's next gesture. */
+  notice: string;
+  /** Page of the session list: the glasses list holds 20 rows. */
+  listPage: number;
 }
 
 export interface ModelsState {
@@ -34,6 +38,10 @@ export interface ModelsState {
   provider: string | null;
   /** A model.set was sent and its result has not arrived. */
   switching: boolean;
+  /** The model last asked for, until a `models` frame confirms or contradicts it. */
+  requested: CurrentModel | null;
+  /** The last switch did not take: Hermes's text for it. */
+  failed: string;
 }
 
 export function initialState(): AppState {
@@ -49,7 +57,9 @@ export function initialState(): AppState {
     turn: "idle",
     scrollPage: null,
     modelsSupported: false,
-    models: { loaded: false, current: null, providers: [], note: "", provider: null, switching: false },
+    models: { loaded: false, current: null, providers: [], note: "", provider: null, switching: false, requested: null, failed: "" },
+    notice: "",
+    listPage: 0,
   };
 }
 
@@ -94,20 +104,33 @@ export function reduce(s: AppState, m: ServerMsg): AppState {
         ...s,
         sessions: { ...s.sessions, active: m.active },
         modelsSupported: Boolean(m.caps && (m.caps as Record<string, unknown>).models),
+        // A switch in flight on the old socket will never be answered on this one.
+        models: s.models.switching ? { ...s.models, switching: false, requested: null } : s.models,
       };
-    case "models":
+    case "models": {
+      const current = m.current.model ? m.current : s.models.current;
+      const req = s.models.requested;
+      // The first list after a switch says whether it took.
+      const failed = req && !s.models.switching
+        ? (current && current.model === req.model && current.provider === req.provider ? "" : (s.models.note || "not switched"))
+        : s.models.failed;
       return {
         ...s,
         models: {
           ...s.models,
           loaded: true,
-          current: m.current.model ? m.current : s.models.current,
+          current,
           providers: m.providers,
           note: m.providers.length ? "" : (m.note ?? "no models available"),
+          requested: s.models.switching ? req : null,
+          failed,
         },
       };
+    }
     case "model":
-      return { ...s, models: { ...s.models, switching: false, note: m.text } };
+      return { ...s, models: { ...s.models, switching: false, note: m.text, failed: m.ok ? s.models.failed : m.text } };
+    case "ping":
+      return s;
     case "sessions":
       return {
         ...s,
@@ -136,7 +159,9 @@ export function reduce(s: AppState, m: ServerMsg): AppState {
         scrollPage: null,
       };
     case "error":
-      return { ...s, conn: `error: ${m.msg}` };
+      // The socket is still up, so the connection state stays as it is. A failed
+      // transcription would otherwise leave the wearer stuck on "transcribing…".
+      return { ...s, notice: m.msg, phase: s.phase === "transcribing" ? "idle" : s.phase };
     case "assistant.delta":
       return { ...s, history: { loadingFor: null, failedFor: null }, stream: appendStream(s.stream, m.text), scrollPage: null };
     case "assistant":
@@ -170,9 +195,10 @@ export function barText(s: AppState): string {
     // most needs to be unmistakable at a glance. `●` is in the font.
     case "recording": return "● recording · tap to stop";
     case "transcribing": return "transcribing…";
-    case "review": return "tap = send · swipe↓ = redo";
+    case "review": return s.conn === "connected" ? "tap = send · swipe↓ = redo" : "offline · swipe↓ = redo";
     case "idle":
     default: {
+      if (s.notice) return `error: ${s.notice}`;
       if (isHistoryLoading(s)) return "loading session...";
       if (isHistoryUnavailable(s)) return "history unavailable";
       if (s.turn === "working") {

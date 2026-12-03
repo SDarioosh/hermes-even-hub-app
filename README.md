@@ -109,12 +109,15 @@ States: `list → session(idle) → recording → transcribing → review → id
 
 | State | Swipe ↑/↓ | Tap | Double-press |
 |-------|-----------|-----|--------------|
-| **List** | scroll sessions | open highlighted row / `＋New` / `Model:` | **exit app** (system dialog) |
+| **List** | scroll sessions | open highlighted row / `＋New` / `Model:` / `More…` / `< Newer` | **exit app** (system dialog) |
 | **Model · providers** | scroll providers | open a provider's models / `< Back` | back to list |
 | **Model · models** | scroll models | **switch to that model** → list / `< Back` | back to list |
 | **Session · idle** | scroll chat history | **start recording** | back to list |
 | **Session · recording** | — | **stop → transcribe → review** | cancel recording → idle |
 | **Session · review** | ↓ = **redo** (discard, re-arm) | **send** to Hermes | back to list (discard) |
+
+The glasses list holds 20 rows, so a long session list is paged: the last row of a full page
+is `More: N older…`, and later pages start with `< Newer`.
 
 ### Choosing a model
 

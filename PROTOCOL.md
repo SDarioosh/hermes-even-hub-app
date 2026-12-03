@@ -38,7 +38,8 @@ Discriminator field: `t` (string, required on every frame)
 | `turn.done`  | _(none)_                                                        | The assistant turn is complete; no further `assistant` or `tool.*` frames will arrive for this turn. |
 | `models`     | `current: {model, provider}`, `providers: {slug, name, current, models[], total}[]`, `note?: string` | Model choices, current provider first (at most 19 providers × 19 models). Empty `providers` with `note` when Hermes had no list. |
 | `model`      | `ok: boolean`, `text: string`                                   | Result of `model.set` (Hermes's confirmation or refusal). The app then sends `models.list` to refresh the current model. |
-| `error`      | `msg: string`                                                   | An error occurred on the server side. |
+| `ping`       | _(none)_                                                        | Heartbeat every 20 s; keeps the 45 s idle watchdog from dropping a healthy socket. Ignored. |
+| `error`      | `msg: string`                                                   | A recoverable error (the socket stays open). Shown in the status bar until the next gesture; ends a pending transcription. |
 
 ### `SessionItem` shape
 
