@@ -47,7 +47,7 @@ describe("reduce: sessions", () => {
     expect(s.sessions.active).toBe("y");
     expect(s.history).toEqual({ loadingFor: "y", failedFor: null });
   });
-  it("hydrates stream from history when a session is selected", () => {
+  it("hydrates stream from history and keeps what the wearer is doing", () => {
     const stale: StreamItem[] = [{ kind: "user", text: "stale" }];
     const items: StreamItem[] = [
       { kind: "user", text: "old question" },
@@ -68,9 +68,10 @@ describe("reduce: sessions", () => {
 
     expect(next.history).toEqual({ loadingFor: null, failedFor: null });
     expect(next.stream).toEqual(items);
-    expect(next.pending).toBeNull();
-    expect(next.phase).toBe("idle");
-    expect(next.turn).toBe("idle");
+    // A transcript under review, or a recording, must survive a late history frame.
+    expect(next.pending).toEqual({ transcript: "draft" });
+    expect(next.phase).toBe("review");
+    expect(next.turn).toBe("working");
     expect(next.scrollPage).toBeNull();
   });
   it("ignores stale history for a session that is no longer active", () => {

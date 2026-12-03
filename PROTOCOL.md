@@ -27,7 +27,7 @@ Discriminator field: `t` (string, required on every frame)
 
 | `t`          | Fields                                                          | Description |
 |--------------|-----------------------------------------------------------------|-------------|
-| `hello.ok`   | `caps: Record<string, unknown>`, `active: string \| null`       | Handshake acknowledgement. `caps` lists server capabilities; `active` is the currently active session ID (or null). |
+| `hello.ok`   | `caps: Record<string, unknown>`, `active: string \| null`, `busy?: boolean` | Handshake acknowledgement. `caps` lists server capabilities; `active` is the currently active session ID (or null); `busy` is true when a turn is still running (a reconnect mid-reply). After a reconnect inside a chat the app sends `sessions.switch` for that chat to reload what it missed. |
 | `sessions`   | `items: SessionItem[]`, `active: string \| null`                | Full session list. `active` is the currently active session ID. |
 | `active`     | `id: string`                                                    | Notifies the client which session is now active (after switch or new). |
 | `transcript` | `text: string`                                                  | A transcription chunk of user speech. |

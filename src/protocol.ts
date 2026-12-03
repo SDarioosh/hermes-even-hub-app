@@ -25,7 +25,7 @@ export interface CurrentModel {
 }
 
 export type ServerMsg =
-  | { t: "hello.ok"; caps: Record<string, unknown>; active: string | null }
+  | { t: "hello.ok"; caps: Record<string, unknown>; active: string | null; busy?: boolean }
   | { t: "sessions"; items: SessionItem[]; active: string | null }
   | { t: "active"; id: string }
   | { t: "history"; id: string; items: HistoryItem[]; ok?: boolean }

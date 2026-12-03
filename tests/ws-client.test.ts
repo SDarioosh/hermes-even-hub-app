@@ -167,3 +167,49 @@ describe("BridgeClient watchdog", () => {
     expect(FakeWS.last!.readyState).toBe(1);
   });
 });
+
+/** Like a browser socket: close() only starts the closing handshake; onclose fires later. */
+class SlowCloseWS extends FakeWS {
+  close() { this.readyState = 2; }
+  finishClose(code?: number, reason?: string) { this.readyState = 3; this.onclose?.({ code, reason }); }
+}
+
+describe("BridgeClient with late close events", () => {
+  beforeEach(() => { vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "setTimeout", "clearTimeout", "Date"] }); });
+  afterEach(() => { vi.useRealTimers(); });
+
+  it("a replaced socket's late close does not open a second connection", () => {
+    const c = new BridgeClient({ WS: SlowCloseWS as any, onMessage: () => {} });
+    c.connect(profile);
+    const first = FakeWS.last as SlowCloseWS;
+    first.onopen?.();
+
+    c.connect(profile); // Save & connect again from the phone
+    const second = FakeWS.last as SlowCloseWS;
+    second.onopen!();
+    first.finishClose(1000, "");
+    vi.advanceTimersByTime(10_000);
+
+    expect(FakeWS.opened).toHaveLength(2);
+    // The new socket's watchdog still runs.
+    vi.advanceTimersByTime(50_000);
+    expect(second.readyState).toBe(2);
+    expect(FakeWS.opened).toHaveLength(3);
+  });
+
+  it("the watchdog reconnects without waiting for a half-open socket to close", () => {
+    const statuses: string[] = [];
+    const c = new BridgeClient({ WS: SlowCloseWS as any, onMessage: () => {}, onStatus: (s) => statuses.push(s) });
+    c.connect(profile);
+    const first = FakeWS.last as SlowCloseWS;
+    first.onopen!();
+
+    vi.advanceTimersByTime(46_000);
+    vi.advanceTimersByTime(1_000);
+
+    expect(statuses).toContain("reconnecting");
+    expect(FakeWS.opened).toHaveLength(2);
+    // Frames from the dropped socket are ignored.
+    expect(first.onmessage).toBeNull();
+  });
+});
