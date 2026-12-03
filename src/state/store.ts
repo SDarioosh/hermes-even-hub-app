@@ -99,14 +99,21 @@ function patchTool(stream: StreamItem[], name: string, ok: boolean): StreamItem[
 
 export function reduce(s: AppState, m: ServerMsg): AppState {
   switch (m.t) {
-    case "hello.ok":
+    case "hello.ok": {
+      // A reconnect while a chat is open: keep the wearer's session (a restarted bridge
+      // reports none) and reload it, since frames sent while offline were lost. Without
+      // `busy`, the turn's turn.done was lost with them.
+      const resync = s.screen === "session" && Boolean(s.sessions.active);
       return {
         ...s,
-        sessions: { ...s.sessions, active: m.active },
+        sessions: { ...s.sessions, active: resync ? s.sessions.active : m.active },
+        history: resync ? { loadingFor: s.sessions.active, failedFor: null } : s.history,
+        turn: m.busy ? s.turn : "idle",
         modelsSupported: Boolean(m.caps && (m.caps as Record<string, unknown>).models),
         // A switch in flight on the old socket will never be answered on this one.
         models: s.models.switching ? { ...s.models, switching: false, requested: null } : s.models,
       };
+    }
     case "models": {
       const current = m.current.model ? m.current : s.models.current;
       const req = s.models.requested;
@@ -153,9 +160,8 @@ export function reduce(s: AppState, m: ServerMsg): AppState {
         sessions: { ...s.sessions, active: m.id },
         history: { loadingFor: null, failedFor: m.ok === false ? m.id : null },
         stream: m.items,
-        pending: null,
-        phase: "idle",
-        turn: "idle",
+        // Leave phase, pending and turn alone: the wearer may already be recording, or
+        // reviewing a transcript, when a slow history (or a reconnect's reload) lands.
         scrollPage: null,
       };
     case "error":
@@ -186,6 +192,16 @@ export function reduce(s: AppState, m: ServerMsg): AppState {
     default:
       return s;
   }
+}
+
+/**
+ * The connection dropped. A recording's audio.start went to the old socket and a
+ * transcription's result will never arrive, so neither can finish: end them and say why.
+ * A transcript under review is kept; it can be sent once the bridge is back.
+ */
+export function connectionLost(s: AppState): AppState {
+  if (s.phase !== "recording" && s.phase !== "transcribing") return s;
+  return { ...s, phase: "idle", notice: "connection lost, tap to record again" };
 }
 
 export function barText(s: AppState): string {

@@ -2,13 +2,13 @@ import { waitForEvenAppBridge, OsEventTypeList } from "@evenrealities/even_hub_s
 import "./style.css";
 import { loadBridgeDefaults } from "./config";
 import { BridgeClient } from "./net/ws-client";
-import { initialState, reduce, type AppState } from "./state/store";
+import { connectionLost, initialState, reduce, type AppState } from "./state/store";
 import { createLoadingStartup, createSetupStartup, showListPage, showLoadingPage, showSessionPage } from "./ui/render";
 import { loadingText, renderSession, buildListView, buildScreenView, isListScreen, type ListView } from "./ui/views";
 import { renderPhoneSetup } from "./ui/phone";
 import { routeEvent, type ListSelection } from "./input/router";
 import { dispatch, type Gesture, type Effect } from "./input/dispatch";
-import { modelsList, sessionsList } from "./protocol";
+import { modelsList, sessionsList, sessionsSwitch } from "./protocol";
 import { serializeLatest } from "./util/coalesce";
 import { createCapture } from "./audio/capture";
 import {
@@ -112,6 +112,11 @@ async function boot(): Promise<void> {
 
   const setStatus = (conn: string): void => {
     state = { ...state, conn };
+    if (conn !== "connected") {
+      // Whatever was recording or transcribing went to the socket that just dropped.
+      if (state.phase === "recording") void capture.stop();
+      state = connectionLost(state);
+    }
     scheduleRender(state);
     renderPhone();
   };
@@ -142,9 +147,14 @@ async function boot(): Promise<void> {
       scheduleRender(state);
       if (m.t === "hello.ok") {
         helloOk = true;
+        // Reconnected inside a chat: reload it (the reducer kept it and marked it loading).
+        const active = state.sessions.active;
+        if (state.screen === "session" && active && state.history.loadingFor === active) {
+          client.send(sessionsSwitch(active));
+        }
         client.send(sessionsList());
         startSessionsRetry();
-        persistActiveSession(m.active);
+        persistActiveSession(state.sessions.active);
         // Learn the current model for the list's "Model: …" row.
         if (state.modelsSupported) client.send(modelsList());
       }
@@ -155,6 +165,7 @@ async function boot(): Promise<void> {
     },
     onStatus: setStatus,
   });
+  const capture = createCapture(bridge, client);
 
   async function saveAndConnect(url: string, token: string): Promise<void> {
     const candidate: ConnectionProfile = {
@@ -186,8 +197,6 @@ async function boot(): Promise<void> {
     helloOk = false;
     client.connect(profile);
   }
-
-  const capture = createCapture(bridge, client);
 
   function runEffect(e: Effect): void {
     if (e.kind === "send") client.send(e.frame);
@@ -273,6 +282,12 @@ async function boot(): Promise<void> {
     const et = e.sysEvent?.eventType ?? e.listEvent?.eventType ?? e.textEvent?.eventType;
     if (et === OsEventTypeList.FOREGROUND_EXIT_EVENT) {
       if (profile) fireAndForget(updateActiveSession(bridge, profile, state.sessions.active ?? ""));
+      // Leaving the app must not leave the microphone streaming in the background.
+      if (state.phase === "recording") {
+        void capture.stop();
+        state = { ...state, phase: "idle" };
+        scheduleRender(state);
+      }
       return;
     }
     if (et === OsEventTypeList.SYSTEM_EXIT_EVENT || et === OsEventTypeList.ABNORMAL_EXIT_EVENT) {

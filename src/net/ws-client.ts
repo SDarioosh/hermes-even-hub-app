@@ -62,40 +62,56 @@ export class BridgeClient {
     this.ws = ws as unknown as WebSocket;
     this.socketErrored = false;
     (ws as any).onopen = () => {
+      if (this.ws !== ws) return;
       this.delay = 500;
       this.d.onStatus?.("connected");
       (ws as any).send(hello(token, "g2"));
       this.lastRecv = Date.now();
       this.watchdog = setInterval(() => {
-        if (Date.now() - this.lastRecv >= 45_000) {
-          (this.ws as any)?.close();
-        }
+        // A half-open socket (phone changed networks) can take minutes to report its
+        // close, so don't wait for it: drop it and reconnect now.
+        if (Date.now() - this.lastRecv >= 45_000) this.lost(ws);
       }, 15_000);
     };
     (ws as any).onmessage = (e: { data: unknown }) => {
+      if (this.ws !== ws) return;
       this.lastRecv = Date.now();
       void decodeWebSocketData(e.data)
         .then((raw) => { this.d.onMessage(parseServer(raw)); })
         .catch((err) => { console.warn("[bridge] ignored malformed frame", err); });
     };
-    (ws as any).onclose = (event?: { code?: number; reason?: string }) => {
-      this.clearTimers();
-      if (this.ws === ws) this.ws = undefined;
-      if (!this.alive) return;
-      if (isAuthClose(event)) {
-        this.alive = false;
-        this.d.onStatus?.("error: bridge token rejected");
-        return;
-      }
-      this.d.onStatus?.(this.socketErrored ? "websocket error; reconnecting" : "reconnecting");
-      this.reconnectTimer = setTimeout(() => this.open(), this.delay);
-      this.delay = Math.min(this.delay * 2, 8000);
-    };
+    (ws as any).onclose = (event?: { code?: number; reason?: string }) => this.lost(ws, event);
     (ws as any).onerror = () => {
+      if (this.ws !== ws) return;
       this.socketErrored = true;
       this.d.onStatus?.("websocket error");
       (ws as any).close();
     };
+  }
+
+  /**
+   * The socket `ws` is gone: reconnect with backoff. A socket that was already replaced
+   * (a new connect(), or dropped by the watchdog) closes late, and must not touch the
+   * current one's timers or start a second reconnect.
+   */
+  private lost(ws: WebSocket | unknown, event?: { code?: number; reason?: string }): void {
+    if (this.ws !== ws) return;
+    this.clearTimers();
+    this.ws = undefined;
+    const stale = ws as any;
+    stale.onopen = stale.onmessage = stale.onclose = stale.onerror = null;
+    if (stale.readyState !== 3) {
+      try { stale.close(); } catch { /* already closing */ }
+    }
+    if (!this.alive) return;
+    if (isAuthClose(event)) {
+      this.alive = false;
+      this.d.onStatus?.("error: bridge token rejected");
+      return;
+    }
+    this.d.onStatus?.(this.socketErrored ? "websocket error; reconnecting" : "reconnecting");
+    this.reconnectTimer = setTimeout(() => this.open(), this.delay);
+    this.delay = Math.min(this.delay * 2, 8000);
   }
 
   private clearTimers(): void {
