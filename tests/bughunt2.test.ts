@@ -1,11 +1,11 @@
 import { describe, it, expect } from "vitest";
-import { barText, connectionLost, initialState, reduce, type AppState } from "../src/state/store";
+import { barText, connectionLost, reduce, type AppState } from "../src/state/store";
+import { online } from "./helpers";
 
 /** In a chat, mid-turn: the wearer sent a question and the reply is streaming. */
 function midTurn(): AppState {
   return {
-    ...initialState(),
-    conn: "connected",
+    ...online(),
     screen: "session",
     sessions: { items: [], active: "s1" },
     stream: [{ kind: "user", text: "status?" }, { kind: "assistant", text: "Part" }],
@@ -63,7 +63,7 @@ describe("connection lost", () => {
   it("ends a recording and says why", () => {
     const s = connectionLost({ ...midTurn(), phase: "recording" });
     expect(s.phase).toBe("idle");
-    expect(barText(s)).toBe("error: connection lost, tap to record again");
+    expect(barText(s)).toBe("error: connection lost, tap to try again");
   });
   it("ends a transcription that can no longer answer", () => {
     expect(connectionLost({ ...midTurn(), phase: "transcribing" }).phase).toBe("idle");

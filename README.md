@@ -126,7 +126,19 @@ When the bridge supports it (`hello.ok` → `caps.models`), the second row of th
 `●`), tap a provider to see its models, and tap a model to switch. The bridge runs Hermes's own
 `/model <model> --provider <provider> --session`, so the choice applies to the glasses' chats
 (new ones included) and never changes Hermes's `config.yaml`. The glasses list holds 20 rows,
-so each provider shows at most 19 models (the current one is always included).
+so a long model list (OpenRouter) pages: the last row is `More: N more…` and later pages
+start with `< Previous`. The bridge sends up to 100 models per provider (the current one is
+always included).
+
+### Offline
+
+When the bridge can't be reached, the list's first row reads `◌ offline · tap to reconnect`
+in place of `＋ New session`, and inside a chat the bar says the same instead of `ready`.
+A tap reconnects right away instead of waiting out the retry delay; nothing is recorded or
+sent while offline. If the bridge rejects the token, the row says so: fix it on the phone.
+
+A chat that could not be opened (or whose history failed to load) shows `tap to retry`;
+the tap asks the bridge for it again rather than recording into it.
 
 ### Session screen
 
@@ -137,7 +149,8 @@ what's happening now:
 
 | Bar | Meaning |
 |-----|---------|
-| `ready for input` | session open, awaiting your tap |
+| `ready` | session open, awaiting your tap |
+| `offline · tap to reconnect` | no bridge connection; a tap reconnects now |
 | `🎤 recording…` | mic on (tap to stop) |
 | `transcribing…` | Whisper running on the Mac |
 | `tap = send · swipe↓ = redo` | transcript shown, awaiting confirm |

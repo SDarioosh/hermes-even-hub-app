@@ -1,17 +1,18 @@
 import { describe, it, expect, vi } from "vitest";
 import { getTextWidth } from "@evenrealities/pretext";
 import { listRows, loadingText, renderList, renderSession } from "../src/ui/views";
-import { initialState, type AppState } from "../src/state/store";
+import { type AppState } from "../src/state/store";
+import { online } from "./helpers";
 
 describe("listRows", () => {
   it("shows a non-actionable loading row until sessions hydrate", () => {
-    expect(listRows(initialState())).toEqual(["loading sessions..."]);
+    expect(listRows(online())).toEqual(["loading sessions..."]);
   });
 
   it("prepends the ＋New row and sorts sessions newest-first", () => {
     const now = 200_000;
     const s: AppState = {
-      ...initialState(),
+      ...online(),
       sessionsLoaded: true,
       sessions: {
         items: [
@@ -30,7 +31,7 @@ describe("listRows", () => {
 
   it("keeps server order when timestamps are equal", () => {
     const s: AppState = {
-      ...initialState(),
+      ...online(),
       sessionsLoaded: true,
       sessions: {
         items: [
@@ -44,13 +45,13 @@ describe("listRows", () => {
   });
 
   it("uses a stable new-session fallback for untitled sessions", () => {
-    const s: AppState = { ...initialState(), sessionsLoaded: true, sessions: { items: [{ id: "a", title: "   ", updated: 0 }], active: null } };
+    const s: AppState = { ...online(), sessionsLoaded: true, sessions: { items: [{ id: "a", title: "   ", updated: 0 }], active: null } };
     expect(listRows(s, 1)).toEqual(["＋ New session", "  -- New session a"]);
   });
 
   it("truncates long rows to fit the native list width", () => {
     const s: AppState = {
-      ...initialState(),
+      ...online(),
       sessionsLoaded: true,
       sessions: { items: [{ id: "a", title: "W".repeat(80), updated: 1 }], active: "a" },
     };
@@ -64,7 +65,7 @@ describe("listRows", () => {
 describe("renderList", () => {
   it("renders loading as a text page until sessions hydrate", async () => {
     const bridge = { rebuildPageContainer: vi.fn(async () => {}) } as any;
-    await renderList(bridge, { ...initialState(), conn: "connected" });
+    await renderList(bridge, online());
     const arg = bridge.rebuildPageContainer.mock.calls[0][0];
     expect(arg.listObject).toBeUndefined();
     expect(arg.textObject[0].content).toBe("loading sessions...\nwaiting for session list");
@@ -73,7 +74,7 @@ describe("renderList", () => {
   it("renders a native list after sessions hydrate", async () => {
     const bridge = { rebuildPageContainer: vi.fn(async () => {}) } as any;
     await renderList(bridge, {
-      ...initialState(),
+      ...online(),
       sessionsLoaded: true,
       sessions: { items: [{ id: "a", title: "A", updated: 1 }], active: null },
     });
@@ -83,7 +84,7 @@ describe("renderList", () => {
   });
 
   it("includes connection status in loading text", () => {
-    expect(loadingText({ ...initialState(), conn: "reconnecting" })).toBe("loading sessions...\nreconnecting");
+    expect(loadingText({ ...online(), conn: "reconnecting" })).toBe("loading sessions...\ncan't reach Hermes, tap to retry");
   });
 });
 
@@ -94,7 +95,7 @@ describe("renderSession", () => {
       textContainerUpgrade: vi.fn(async (u: any) => { calls[u.containerID] = u.content; }),
     } as any;
     const s: AppState = {
-      ...initialState(), screen: "session", phase: "idle", conn: "connected", turn: "idle",
+      ...online(), screen: "session", phase: "idle", turn: "idle",
       sessions: { items: [{ id: "a", title: "build the app", updated: 0 }], active: "a" },
       stream: [{ kind: "user", text: "hi" }],
     };
@@ -108,7 +109,7 @@ describe("renderSession", () => {
     const calls: Record<number, string> = {};
     const bridge = { textContainerUpgrade: vi.fn(async (u: any) => { calls[u.containerID] = u.content; }) } as any;
     const s: AppState = {
-      ...initialState(), screen: "session", phase: "idle", conn: "connected",
+      ...online(), screen: "session", phase: "idle",
       sessions: { items: [{ id: "a", title: "A", updated: 0 }], active: "a" },
       history: { loadingFor: "a", failedFor: null },
     };
@@ -116,22 +117,22 @@ describe("renderSession", () => {
     expect(calls[2]).toBe("loading session...");
     expect(calls[3]).toBe("loading session...");
   });
-  it("keeps an empty failed-history session usable", async () => {
+  it("offers a retry for an empty failed-history session", async () => {
     const calls: Record<number, string> = {};
     const bridge = { textContainerUpgrade: vi.fn(async (u: any) => { calls[u.containerID] = u.content; }) } as any;
     const s: AppState = {
-      ...initialState(), screen: "session", phase: "idle", conn: "connected",
+      ...online(), screen: "session", phase: "idle",
       sessions: { items: [{ id: "a", title: "A", updated: 0 }], active: "a" },
       history: { loadingFor: null, failedFor: "a" },
     };
     await renderSession(bridge, s);
-    expect(calls[2]).toBe("tap to speak");
-    expect(calls[3]).toBe("history unavailable");
+    expect(calls[2]).toBe("couldn't load this chat\ntap to retry");
+    expect(calls[3]).toBe("chat not loaded · tap to retry");
   });
   it("shows the pending transcript as the next user line during review", async () => {
     const calls: Record<number, string> = {};
     const bridge = { textContainerUpgrade: vi.fn(async (u: any) => { calls[u.containerID] = u.content; }) } as any;
-    const s: AppState = { ...initialState(), screen: "session", phase: "review", conn: "connected",
+    const s: AppState = { ...online(), screen: "session", phase: "review",
       sessions: { items: [{ id: "a", title: "A", updated: 0 }], active: "a" }, pending: { transcript: "add dark mode" } };
     await renderSession(bridge, s);
     expect(calls[2]).toBe("> add dark mode");
@@ -141,7 +142,7 @@ describe("renderSession", () => {
     const calls: Record<number, string> = {};
     const bridge = { textContainerUpgrade: vi.fn(async (u: any) => { calls[u.containerID] = u.content; }) } as any;
     const s: AppState = {
-      ...initialState(), screen: "session", phase: "review", conn: "connected",
+      ...online(), screen: "session", phase: "review",
       sessions: { items: [{ id: "a", title: "A", updated: 0 }], active: "a" },
       stream: [{ kind: "user", text: "hi" }, { kind: "assistant", text: "Hello." }],
       pending: { transcript: "add dark mode" },
@@ -154,7 +155,7 @@ describe("renderSession", () => {
     const bridge = { textContainerUpgrade: vi.fn(async (u: any) => { calls[u.containerID] = u.content; }) } as any;
     const big = "x".repeat(800); // multiple measured viewport windows
     const s: AppState = {
-      ...initialState(), screen: "session", phase: "idle", conn: "connected",
+      ...online(), screen: "session", phase: "idle",
       sessions: { items: [{ id: "a", title: "A", updated: 0 }], active: "a" },
       stream: [{ kind: "user", text: "hi" }, { kind: "assistant", text: big }],
       scrollPage: 0,
@@ -168,7 +169,7 @@ describe("renderSession", () => {
     const bridge = { textContainerUpgrade: vi.fn(async (u: any) => { calls[u.containerID] = u.content; }) } as any;
     const big = "x".repeat(800);
     const s: AppState = {
-      ...initialState(), screen: "session", phase: "idle", conn: "connected",
+      ...online(), screen: "session", phase: "idle",
       sessions: { items: [{ id: "a", title: "A", updated: 0 }], active: "a" },
       stream: [{ kind: "user", text: "hi" }, { kind: "assistant", text: big }],
       scrollPage: 0,

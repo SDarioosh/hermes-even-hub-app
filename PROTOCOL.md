@@ -36,7 +36,7 @@ Discriminator field: `t` (string, required on every frame)
 | `tool.start` | `name: string`, `label?: string`, `emoji?: string`              | A tool invocation has started. `label` and `emoji` are optional and omitted from the frame when empty. |
 | `tool.end`   | `name: string`, `ok: boolean`                                   | A tool invocation completed. `ok=false` indicates failure. |
 | `turn.done`  | _(none)_                                                        | The assistant turn is complete; no further `assistant` or `tool.*` frames will arrive for this turn. |
-| `models`     | `current: {model, provider}`, `providers: {slug, name, current, models[], total}[]`, `note?: string` | Model choices, current provider first (at most 19 providers × 19 models). Empty `providers` with `note` when Hermes had no list. |
+| `models`     | `current: {model, provider}`, `providers: {slug, name, current, models[], total}[]`, `note?: string` | Model choices, current provider first (at most 19 providers × 100 models; the app pages long model lists). Empty `providers` with `note` when Hermes had no list. |
 | `model`      | `ok: boolean`, `text: string`                                   | Result of `model.set` (Hermes's confirmation or refusal). The app then sends `models.list` to refresh the current model. |
 | `ping`       | _(none)_                                                        | Heartbeat every 20 s; keeps the 45 s idle watchdog from dropping a healthy socket. Ignored. |
 | `error`      | `msg: string`                                                   | A recoverable error (the socket stays open). Shown in the status bar until the next gesture; ends a pending transcription. |

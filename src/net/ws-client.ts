@@ -44,6 +44,15 @@ export class BridgeClient {
     this.d.onStatus?.(status);
   }
 
+  /** The wearer asked to reconnect: skip the rest of the backoff wait. */
+  retryNow(): void {
+    if (!this.alive || this.ws || !this.profile) return;
+    clearTimeout(this.reconnectTimer);
+    this.reconnectTimer = undefined;
+    this.delay = 500;
+    this.open();
+  }
+
   send(raw: string): void {
     if (this.ws && (this.ws as any).readyState === 1) (this.ws as any).send(raw);
   }

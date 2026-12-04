@@ -1,13 +1,14 @@
 import { describe, it, expect } from "vitest";
 import { dispatch } from "../src/input/dispatch";
-import { initialState, type AppState } from "../src/state/store";
+import { type AppState } from "../src/state/store";
 import { sessionsNew, sessionsSwitch, textMsg, sessionsList } from "../src/protocol";
 import { threadPages } from "../src/ui/stream";
 import { buildListView } from "../src/ui/views";
+import { online } from "./helpers";
 
 function listWith(items: { id: string; title: string; updated?: number }[]): AppState {
   return {
-    ...initialState(),
+    ...online(),
     sessionsLoaded: true,
     sessions: { items: items.map((i) => ({ ...i, updated: i.updated ?? 0 })), active: null },
   };
@@ -15,7 +16,7 @@ function listWith(items: { id: string; title: string; updated?: number }[]): App
 
 describe("dispatch: list", () => {
   it("ignores taps until sessions hydrate", () => {
-    const r = dispatch(initialState(), "click", 0);
+    const r = dispatch(online(), "click", 0);
     expect(r.state.screen).toBe("list");
     expect(r.effects).toEqual([]);
   });
@@ -70,7 +71,7 @@ describe("dispatch: list", () => {
 });
 
 function session(phase: AppState["phase"]): AppState {
-  return { ...initialState(), screen: "session", phase };
+  return { ...online(), screen: "session", phase };
 }
 
 describe("dispatch: session idle", () => {
@@ -101,14 +102,14 @@ describe("dispatch: session recording", () => {
 });
 
 function review(transcript: string): AppState {
-  return { ...initialState(), conn: "connected", screen: "session", phase: "review", pending: { transcript } };
+  return { ...online(), screen: "session", phase: "review", pending: { transcript } };
 }
 
 describe("dispatch: session review", () => {
   it("tap does not send while offline (the message would be dropped)", () => {
     const s = { ...review("hello"), conn: "reconnecting" };
     const r = dispatch(s, "click");
-    expect(r.effects).toEqual([]);
+    expect(r.effects).toEqual([{ kind: "reconnect" }]);
     expect(r.state.phase).toBe("review");
     expect(r.state.pending).toEqual({ transcript: "hello" });
   });
@@ -154,7 +155,7 @@ describe("dispatch: session transcribing", () => {
 function longSession(): AppState {
   const big = "x".repeat(800); // multiple measured viewport windows
   return {
-    ...initialState(),
+    ...online(),
     screen: "session",
     phase: "idle",
     stream: [{ kind: "user", text: "hi" }, { kind: "assistant", text: big }],
@@ -183,7 +184,7 @@ describe("dispatch: session idle scrolling", () => {
   });
   it("scrollUp on a single-page stream stays in follow mode (no-op)", () => {
     const s: AppState = {
-      ...initialState(), screen: "session", phase: "idle",
+      ...online(), screen: "session", phase: "idle",
       stream: [{ kind: "user", text: "hi" }],
     };
     const r = dispatch(s, "scrollUp");
