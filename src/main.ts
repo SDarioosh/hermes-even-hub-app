@@ -203,6 +203,7 @@ async function boot(): Promise<void> {
     else if (e.kind === "startMic") void capture.start();
     else if (e.kind === "stopMic") void capture.stop();
     else if (e.kind === "exit") bridge.shutDownPageContainer(1);
+    else if (e.kind === "reconnect") client.retryNow();
   }
 
   function selectedListIndex(selection?: ListSelection): number | undefined {
@@ -225,14 +226,14 @@ async function boot(): Promise<void> {
 
     // Resolve the tap against what is ON SCREEN — the list re-sorts underneath us.
     const wasSwitching = state.models.switching;
-    const prevPage = state.listPage;
+    const prevPage = pageKey(state);
     const r = dispatch(state, g, index, shownList);
     state = r.state;
     if (state.models.switching && !wasSwitching) armSwitchTimeout();
     for (const e of r.effects) runEffect(e);
-    if (state.screen === "list" && prevScreen === "list" && state.listPage !== prevPage) {
+    if (isListScreen(state) && state.screen === prevScreen && pageKey(state) !== prevPage) {
       // A page turn is the wearer's own action: draw it now, past the scroll grace.
-      shownList = buildListView(state);
+      shownList = buildScreenView(state);
       visibleListRows = shownList.rows;
       listRendered = true;
       await showListPage(bridge, visibleListRows);
@@ -304,6 +305,11 @@ async function boot(): Promise<void> {
 
   window.addEventListener("beforeunload", teardown);
   console.log("[glasses] ready");
+}
+
+/** Which page of a paged list (sessions, or a provider's models) is shown. */
+function pageKey(s: AppState): string {
+  return `${s.listPage}:${s.modelsPage}`;
 }
 
 function profileIsReady(profile: ConnectionProfile | null): profile is ConnectionProfile {

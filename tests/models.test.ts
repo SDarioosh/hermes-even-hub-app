@@ -1,8 +1,9 @@
 import { describe, it, expect } from "vitest";
 import { dispatch } from "../src/input/dispatch";
-import { initialState, reduce, type AppState } from "../src/state/store";
+import { reduce, type AppState } from "../src/state/store";
 import { modelSet, modelsList, parseServer, sessionsNew, sessionsSwitch } from "../src/protocol";
 import { BACK_ROW, MODEL_ROW_ID, buildListView, buildPickerView, buildScreenView, modelRowText } from "../src/ui/views";
+import { online } from "./helpers";
 
 const PROVIDERS = [
   { slug: "anthropic", name: "Anthropic", current: true, models: ["claude-opus-4-5", "claude-sonnet-4-5"], total: 2 },
@@ -10,7 +11,7 @@ const PROVIDERS = [
 ];
 
 function withModels(): AppState {
-  let s = reduce(initialState(), { t: "hello.ok", caps: { models: true }, active: null });
+  let s = reduce(online(), { t: "hello.ok", caps: { models: true }, active: null });
   s = reduce(s, { t: "sessions", items: [{ id: "a", title: "A", updated: 2 }, { id: "b", title: "B", updated: 1 }], active: null });
   return reduce(s, { t: "models", current: { model: "claude-sonnet-4-5", provider: "anthropic" }, providers: PROVIDERS });
 }
@@ -28,7 +29,7 @@ describe("protocol: model frames", () => {
 
 describe("store: models", () => {
   it("reads caps.models from hello.ok", () => {
-    expect(reduce(initialState(), { t: "hello.ok", caps: {}, active: null }).modelsSupported).toBe(false);
+    expect(reduce(online(), { t: "hello.ok", caps: {}, active: null }).modelsSupported).toBe(false);
     expect(withModels().modelsSupported).toBe(true);
   });
   it("keeps the last known current model when the bridge has no list", () => {
@@ -45,7 +46,7 @@ describe("store: models", () => {
 
 describe("views: model row and picker", () => {
   it("no model row without the capability", () => {
-    let s = reduce(initialState(), { t: "sessions", items: [{ id: "a", title: "A", updated: 1 }], active: null });
+    let s = reduce(online(), { t: "sessions", items: [{ id: "a", title: "A", updated: 1 }], active: null });
     s = reduce(s, { t: "hello.ok", caps: {}, active: null });
     expect(buildListView(s).ids).toEqual([null, "a"]);
   });
@@ -55,7 +56,7 @@ describe("views: model row and picker", () => {
     expect(v.rows[1]).toBe("Model: claude-sonnet-4-5");
   });
   it("model row before the first models frame", () => {
-    let s = reduce(initialState(), { t: "hello.ok", caps: { models: true }, active: null });
+    let s = reduce(online(), { t: "hello.ok", caps: { models: true }, active: null });
     expect(modelRowText(s)).toBe("Model: …");
     s = { ...s, models: { ...s.models, switching: true } };
     expect(modelRowText(s)).toBe("Model: switching…");
@@ -67,7 +68,7 @@ describe("views: model row and picker", () => {
     expect(v.ids).toEqual([null, "anthropic", "gemini"]);
   });
   it("providers screen while loading or empty", () => {
-    const loading = { ...initialState(), screen: "providers" as const };
+    const loading = { ...online(), screen: "providers" as const };
     expect(buildPickerView(loading).ids).toEqual([null, null]);
     const empty = reduce({ ...withModels(), screen: "providers" as const },
       { t: "models", current: { model: "", provider: "" }, providers: [], note: "No providers\nmore" });
@@ -118,7 +119,7 @@ describe("dispatch: model picker", () => {
     expect(dispatch(models, "doubleClick").effects).toEqual([]);
   });
   it("a loading row does nothing; the model row is ignored mid-switch", () => {
-    const loading: AppState = { ...initialState(), screen: "providers" };
+    const loading: AppState = { ...online(), screen: "providers" };
     expect(dispatch(loading, "click", 1, buildPickerView(loading)).state).toBe(loading);
     const switching = { ...withModels(), models: { ...withModels().models, switching: true } };
     expect(dispatch(switching, "click", 1, buildListView(switching)).effects).toEqual([]);

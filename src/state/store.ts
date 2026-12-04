@@ -25,6 +25,8 @@ export interface AppState {
   notice: string;
   /** Page of the session list: the glasses list holds 20 rows. */
   listPage: number;
+  /** Page of the model picker's model list. */
+  modelsPage: number;
 }
 
 export interface ModelsState {
@@ -60,6 +62,7 @@ export function initialState(): AppState {
     models: { loaded: false, current: null, providers: [], note: "", provider: null, switching: false, requested: null, failed: "" },
     notice: "",
     listPage: 0,
+    modelsPage: 0,
   };
 }
 
@@ -201,7 +204,7 @@ export function reduce(s: AppState, m: ServerMsg): AppState {
  */
 export function connectionLost(s: AppState): AppState {
   if (s.phase !== "recording" && s.phase !== "transcribing") return s;
-  return { ...s, phase: "idle", notice: "connection lost, tap to record again" };
+  return { ...s, phase: "idle", notice: "connection lost, tap to try again" };
 }
 
 export function barText(s: AppState): string {
@@ -211,12 +214,14 @@ export function barText(s: AppState): string {
     // most needs to be unmistakable at a glance. `●` is in the font.
     case "recording": return "● recording · tap to stop";
     case "transcribing": return "transcribing…";
-    case "review": return s.conn === "connected" ? "tap = send · swipe↓ = redo" : "offline · swipe↓ = redo";
+    case "review": return isConnected(s) ? "tap = send · swipe↓ = redo" : `${offlineText(s)} · swipe↓ = redo`;
     case "idle":
     default: {
       if (s.notice) return `error: ${s.notice}`;
+      // Before "loading session...": a chat opened offline would otherwise look like it loads.
+      if (!isConnected(s)) return offlineText(s);
       if (isHistoryLoading(s)) return "loading session...";
-      if (isHistoryUnavailable(s)) return "history unavailable";
+      if (isHistoryUnavailable(s)) return "chat not loaded · tap to retry";
       if (s.turn === "working") {
         for (let i = s.stream.length - 1; i >= 0; i--) {
           const it = s.stream[i];
@@ -227,6 +232,20 @@ export function barText(s: AppState): string {
       return s.turn === "thinking" ? "thinking…" : "ready";
     }
   }
+}
+
+export function isConnected(s: AppState): boolean {
+  return s.conn === "connected";
+}
+
+/** The bridge refused the token: retrying cannot help, the phone settings must change. */
+export function isAuthFailed(s: AppState): boolean {
+  return s.conn.startsWith("error:");
+}
+
+/** What to say while there is no bridge, and what a tap will do about it. */
+export function offlineText(s: AppState): string {
+  return isAuthFailed(s) ? "token rejected · fix it on the phone" : "offline · tap to reconnect";
 }
 
 export function connDot(conn: string): string {

@@ -77,6 +77,12 @@ function formatSessionRow(item: SessionItem, active: string | null, nowSeconds: 
   return truncateBytes(prefix + title, MAX_ITEM_BYTES);
 }
 
+/** Cut one line of text to a pixel width (no character cap). */
+export function fitWidth(text: string, maxWidth: number): string {
+  if (!text || getTextWidth(text) <= maxWidth) return text;
+  return truncateTitle(text, maxWidth, Number.MAX_SAFE_INTEGER);
+}
+
 /** One list row that fits the glasses: width, characters and the 63-byte item limit. */
 export function fitRow(text: string, prefix = ""): string {
   const body = truncateTitle(text, LIST_ROW_WIDTH_PX - getTextWidth(prefix), MAX_ITEM_CHARS - prefix.length);

@@ -1,39 +1,40 @@
 import { describe, it, expect } from "vitest";
 import { dispatch } from "../src/input/dispatch";
-import { barText, initialState, reduce, type AppState } from "../src/state/store";
+import { barText, reduce, type AppState } from "../src/state/store";
 import { parseServer, sessionsNew, sessionsSwitch } from "../src/protocol";
 import {
   LIST_MAX_ROWS, MODEL_ROW_ID, MORE_ROW_ID, NEWER_ROW, NEWER_ROW_ID,
   buildListView, listPageSlice, modelRowText,
 } from "../src/ui/views";
+import { online } from "./helpers";
 
 function listOf(n: number, models = false): AppState {
-  let s = reduce(initialState(), { t: "hello.ok", caps: models ? { models: true } : {}, active: null });
+  let s = reduce(online(), { t: "hello.ok", caps: models ? { models: true } : {}, active: null });
   const items = Array.from({ length: n }, (_, i) => ({ id: `s${i}`, title: `S${i}`, updated: 1000 - i }));
   return reduce(s, { t: "sessions", items, active: null });
 }
 
 describe("ping", () => {
   it("parses and changes nothing", () => {
-    const s = initialState();
+    const s = online();
     expect(reduce(s, parseServer(JSON.stringify({ t: "ping" })))).toBe(s);
   });
 });
 
 describe("error frames", () => {
   it("do not mark a live connection as broken", () => {
-    const s = reduce({ ...initialState(), conn: "connected" }, { t: "error", msg: "internal error" });
+    const s = reduce(online(), { t: "error", msg: "internal error" });
     expect(s.conn).toBe("connected");
     expect(s.notice).toBe("internal error");
   });
   it("end a transcription that failed instead of hanging on transcribing…", () => {
-    const s = reduce({ ...initialState(), conn: "connected", screen: "session", phase: "transcribing" },
+    const s = reduce({ ...online(), screen: "session", phase: "transcribing" },
       { t: "error", msg: "internal error" });
     expect(s.phase).toBe("idle");
     expect(barText(s)).toBe("error: internal error");
   });
   it("are cleared by the next gesture", () => {
-    const s = { ...initialState(), conn: "connected", screen: "session" as const, notice: "boom" };
+    const s = { ...online(), screen: "session" as const, notice: "boom" };
     expect(dispatch(s, "scrollDown").state.notice).toBe("");
   });
 });

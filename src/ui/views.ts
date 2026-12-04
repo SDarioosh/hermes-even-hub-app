@@ -1,8 +1,9 @@
 import type { EvenAppBridge } from "@evenrealities/even_hub_sdk";
+import { getTextWidth } from "@evenrealities/pretext";
 import type { AppState, StreamItem } from "../state/store";
-import { barText, connDot, isHistoryLoading } from "../state/store";
+import { barText, connDot, isAuthFailed, isConnected, isHistoryLoading, isHistoryUnavailable, offlineText } from "../state/store";
 import { IDS, setText, showListPage, showLoadingPage } from "./render";
-import { LOADING_SESSIONS_ROW, fitRow, orderedSessions, sessionListRows, truncateTitle } from "./session-list";
+import { LOADING_SESSIONS_ROW, fitRow, fitWidth, orderedSessions, sessionListRows, truncateTitle } from "./session-list";
 import { currentThreadViewport } from "./stream";
 
 export function truncateRow(title: string): string {
@@ -34,8 +35,11 @@ export const MODEL_ROW_ID = "\u0000model";
 export const BACK_ROW = "< Back";
 
 export const MORE_ROW_ID = "\u0000more";
+/** Row 0 of the session list while offline: a tap reconnects now. */
+export const OFFLINE_ROW_ID = "\u0000offline";
 export const NEWER_ROW_ID = "\u0000newer";
 export const NEWER_ROW = "< Newer";
+export const PREV_MODELS_ROW = "< Previous";
 /** The glasses list holds at most 20 rows (SDK limit). */
 export const LIST_MAX_ROWS = 20;
 
@@ -43,9 +47,13 @@ export function buildListView(s: AppState, nowSeconds?: number): ListView {
   if (!s.sessionsLoaded) return { rows: [LOADING_SESSIONS_ROW], ids: [null] };
   const [newRow, ...sessionRows] = sessionListRows(s.sessions.items, s.sessions.active, nowSeconds);
   const sessionIds = orderedSessions(s.sessions.items).map((i) => i.id);
+  // Offline, a new chat could not be created: the first row says so and reconnects instead.
+  const first = isConnected(s)
+    ? { row: newRow, id: null }
+    : { row: fitRow(offlineText(s), "◌ "), id: OFFLINE_ROW_ID };
   const head = s.modelsSupported
-    ? { rows: [newRow, modelRowText(s)], ids: [null, MODEL_ROW_ID] as (string | null)[] }
-    : { rows: [newRow], ids: [null] as (string | null)[] };
+    ? { rows: [first.row, modelRowText(s)], ids: [first.id, MODEL_ROW_ID] as (string | null)[] }
+    : { rows: [first.row], ids: [first.id] as (string | null)[] };
   const page = listPageSlice(sessionIds.length, head.rows.length, s.listPage);
   const rows = page.page === 0 ? [...head.rows] : [NEWER_ROW];
   const ids: (string | null)[] = page.page === 0 ? [...head.ids] : [NEWER_ROW_ID];
@@ -98,11 +106,17 @@ export function buildPickerView(s: AppState): ListView {
     const p = m.providers.find((x) => x.slug === m.provider);
     if (!p) return { rows: [BACK_ROW], ids: [null] };
     const cur = m.current;
-    return {
-      rows: [BACK_ROW, ...p.models.map((id) =>
-        fitRow(id, cur && cur.provider === p.slug && cur.model === id ? "● " : "  "))],
-      ids: [null, ...p.models],
-    };
+    // Long model lists (OpenRouter) page like the session list: Back, then "< Previous".
+    const page = listPageSlice(p.models.length, 1, s.modelsPage);
+    const shown = p.models.slice(page.start, page.end);
+    const rows = [page.page === 0 ? BACK_ROW : PREV_MODELS_ROW, ...shown.map((id) =>
+      fitRow(id, cur && cur.provider === p.slug && cur.model === id ? "● " : "  "))];
+    const ids: (string | null)[] = [page.page === 0 ? null : NEWER_ROW_ID, ...shown];
+    if (page.end < p.models.length) {
+      rows.push(`More: ${p.models.length - page.end} more…`);
+      ids.push(MORE_ROW_ID);
+    }
+    return { rows, ids, page: page.page };
   }
   if (m.providers.length === 0) {
     return { rows: [BACK_ROW, fitRow(m.note.split("\n")[0] || "no models available")], ids: [null, null] };
@@ -136,10 +150,15 @@ export async function renderList(bridge: EvenAppBridge, s: AppState): Promise<vo
 }
 
 export function loadingText(s: AppState): string {
-  const status = s.conn === "connected"
-    ? "waiting for session list"
-    : s.conn;
-  return `loading sessions...\n${status}`;
+  return `loading sessions...\n${connectionLine(s.conn)}`;
+}
+
+/** The connection state in words for the loading page, without socket jargon. */
+function connectionLine(conn: string): string {
+  if (conn === "connected") return "waiting for session list";
+  if (conn.startsWith("connecting")) return "connecting to Hermes…";
+  if (conn.startsWith("error:")) return "token rejected, fix it on the phone";
+  return "can't reach Hermes, tap to retry";
 }
 
 export async function renderSession(bridge: EvenAppBridge, s: AppState): Promise<void> {
@@ -148,14 +167,26 @@ export async function renderSession(bridge: EvenAppBridge, s: AppState): Promise
   await setText(bridge, IDS.header, title);
   await setText(bridge, IDS.dot, connDot(s.conn));
 
+  // Offline, a chat that is still loading will not load until the bridge is back.
   const body = isHistoryLoading(s)
-    ? "loading session..."
+    ? (isConnected(s) ? "loading session..." : offlineBody(s))
     : displayThreadItems(s).length === 0
-      ? "tap to speak"
+      ? emptyBody(s)
       : threadViewportText(s);
   await setText(bridge, IDS.body, body);
 
   await setText(bridge, IDS.status, statusText(s));
+}
+
+/** The status bar says what a tap does; the body says what is wrong. */
+function offlineBody(s: AppState): string {
+  return isAuthFailed(s) ? "the bridge rejected the token" : "can't reach Hermes";
+}
+
+function emptyBody(s: AppState): string {
+  if (!isConnected(s)) return offlineBody(s);
+  if (isHistoryUnavailable(s)) return "couldn't load this chat\ntap to retry";
+  return "tap to speak";
 }
 
 function threadViewportText(s: AppState): string {
@@ -169,11 +200,17 @@ function displayThreadItems(s: AppState): StreamItem[] {
   return s.stream;
 }
 
-function statusText(s: AppState): string {
+/** The status bar is one line: a long error would wrap out of sight, so cut it to fit. */
+const STATUS_WIDTH_PX = 568;
+
+export function statusText(s: AppState): string {
   const base = barText(s);
   const items = displayThreadItems(s);
-  if (s.phase !== "idle" || items.length === 0) return base;
+  if (s.phase !== "idle" || items.length === 0) return fitWidth(base, STATUS_WIDTH_PX);
 
+  // The page counter is kept whole; the message before it gives way.
   const viewport = currentThreadViewport(items, s.scrollPage);
-  return viewport.total > 1 ? `${base} · ${viewport.index + 1}/${viewport.total}` : base;
+  if (viewport.total <= 1) return fitWidth(base, STATUS_WIDTH_PX);
+  const counter = ` · ${viewport.index + 1}/${viewport.total}`;
+  return fitWidth(base, STATUS_WIDTH_PX - getTextWidth(counter)) + counter;
 }

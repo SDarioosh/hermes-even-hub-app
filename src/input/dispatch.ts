@@ -1,7 +1,7 @@
-import type { AppState } from "../state/store";
+import { isAuthFailed, isConnected, isHistoryUnavailable, type AppState } from "../state/store";
 import { modelSet, modelsList, sessionsNew, sessionsSwitch, textMsg, sessionsList } from "../protocol";
 import { nextThreadViewportCursor, previousThreadViewportIndex } from "../ui/stream";
-import { MODEL_ROW_ID, MORE_ROW_ID, NEWER_ROW_ID, buildListView } from "../ui/views";
+import { MODEL_ROW_ID, MORE_ROW_ID, NEWER_ROW_ID, OFFLINE_ROW_ID, buildListView } from "../ui/views";
 
 export type Gesture = "click" | "doubleClick" | "scrollUp" | "scrollDown";
 
@@ -9,7 +9,9 @@ export type Effect =
   | { kind: "send"; frame: string }
   | { kind: "startMic" }
   | { kind: "stopMic" }
-  | { kind: "exit" };
+  | { kind: "exit" }
+  /** Reconnect to the bridge now instead of waiting out the backoff. */
+  | { kind: "reconnect" };
 
 export interface DispatchResult { state: AppState; effects: Effect[]; }
 
@@ -36,6 +38,11 @@ export interface ListSnapshot {
 
 const toList = (s: AppState): AppState => ({ ...s, screen: "list", models: { ...s.models, provider: null } });
 
+/** A tap while offline: there is nothing to send to, so try the connection again. */
+function reconnect(s: AppState): DispatchResult {
+  return { state: s, effects: isAuthFailed(s) ? [] : [{ kind: "reconnect" }] };
+}
+
 function dispatchPicker(s: AppState, g: Gesture, index?: number, shown?: ListSnapshot): DispatchResult {
   const back = (): DispatchResult => s.screen === "models"
     ? { state: { ...s, screen: "providers", models: { ...s.models, provider: null } }, effects: [] }
@@ -43,11 +50,15 @@ function dispatchPicker(s: AppState, g: Gesture, index?: number, shown?: ListSna
   if (g === "doubleClick") return { state: toList(s), effects: [] };
   if (g !== "click") return { state: s, effects: [] };
   const i = index ?? 0;
-  if (i === 0) return back();
   const id = shown?.ids[i] ?? null;
+  if (s.screen === "models" && (id === MORE_ROW_ID || id === NEWER_ROW_ID)) {
+    const from = shown?.page ?? s.modelsPage;
+    return { state: { ...s, modelsPage: Math.max(0, from + (id === MORE_ROW_ID ? 1 : -1)) }, effects: [] };
+  }
+  if (i === 0) return back();
   if (!id) return { state: s, effects: [] };
   if (s.screen === "providers") {
-    return { state: { ...s, screen: "models", models: { ...s.models, provider: id } }, effects: [] };
+    return { state: { ...s, screen: "models", modelsPage: 0, models: { ...s.models, provider: id } }, effects: [] };
   }
   const provider = s.models.provider;
   if (!provider) return { state: s, effects: [] };
@@ -64,7 +75,9 @@ export function dispatch(s: AppState, g: Gesture, index?: number, shown?: ListSn
   if (s.notice) s = { ...s, notice: "" }; // a gesture acknowledges the last error
   if (s.screen === "providers" || s.screen === "models") return dispatchPicker(s, g, index, shown);
   if (s.screen === "list") {
-    if (!s.sessionsLoaded) return { state: s, effects: [] };
+    if (!s.sessionsLoaded) {
+      return g === "click" && !isConnected(s) ? reconnect(s) : { state: s, effects: [] };
+    }
     if (g === "click") {
       const i = index ?? 0; // proto3 omits index 0 → undefined means the ＋New row
       // Falls back to live state when no snapshot is supplied, so existing
@@ -74,6 +87,7 @@ export function dispatch(s: AppState, g: Gesture, index?: number, shown?: ListSn
         return { state: enterSession(s, null), effects: [{ kind: "send", frame: sessionsNew() }] };
       }
       const id = view.ids[i] ?? null;
+      if (id === OFFLINE_ROW_ID) return reconnect(s);
       if (id === MORE_ROW_ID || id === NEWER_ROW_ID) {
         const from = view.page ?? s.listPage;
         const page = Math.max(0, from + (id === MORE_ROW_ID ? 1 : -1));
@@ -94,6 +108,17 @@ export function dispatch(s: AppState, g: Gesture, index?: number, shown?: ListSn
   }
   // screen === "session"
   if (s.phase === "idle") {
+    // Offline, a recording would go nowhere and sit on "transcribing…".
+    if (g === "click" && !isConnected(s)) return reconnect(s);
+    // The chat did not open (or its history did not load): ask again rather than
+    // record into it, since the bridge may still have another chat open.
+    if (g === "click" && isHistoryUnavailable(s) && s.sessions.active) {
+      const id = s.sessions.active;
+      return {
+        state: { ...s, history: { loadingFor: id, failedFor: null } },
+        effects: [{ kind: "send", frame: sessionsSwitch(id) }],
+      };
+    }
     if (g === "click") return { state: { ...s, phase: "recording", scrollPage: null }, effects: [{ kind: "startMic" }] };
     if (g === "doubleClick") return { state: { ...s, screen: "list", phase: "idle", pending: null }, effects: [{ kind: "send", frame: sessionsList() }] };
     if (g === "scrollUp") {
@@ -117,7 +142,7 @@ export function dispatch(s: AppState, g: Gesture, index?: number, shown?: ListSn
   }
   if (s.phase === "review") {
     // Sending while offline would drop the message and leave "thinking…" forever.
-    if (g === "click" && s.pending && s.conn !== "connected") return { state: s, effects: [] };
+    if (g === "click" && s.pending && !isConnected(s)) return reconnect(s);
     if (g === "click" && s.pending) {
       const text = s.pending.transcript;
       return {
