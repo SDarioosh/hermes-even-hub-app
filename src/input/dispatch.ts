@@ -1,6 +1,6 @@
 import { isAuthFailed, isConnected, isHistoryUnavailable, type AppState } from "../state/store";
 import { modelSet, modelsList, sessionsNew, sessionsSwitch, textMsg, sessionsList } from "../protocol";
-import { nextThreadViewportCursor, previousThreadViewportIndex } from "../ui/stream";
+import { scrollDownLine, scrollUpLine } from "../ui/stream";
 import { MODEL_ROW_ID, MORE_ROW_ID, NEWER_ROW_ID, OFFLINE_ROW_ID, buildListView } from "../ui/views";
 
 export type Gesture = "click" | "doubleClick" | "scrollUp" | "scrollDown";
@@ -17,7 +17,7 @@ export interface DispatchResult { state: AppState; effects: Effect[]; }
 
 const enterSession = (s: AppState, active: string | null): AppState => ({
   ...s, screen: "session", phase: "idle", stream: [], pending: null, turn: "idle",
-  scrollPage: null,
+  scrollLine: null,
   history: { loadingFor: active, failedFor: null },
   sessions: { ...s.sessions, active },
 });
@@ -119,15 +119,17 @@ export function dispatch(s: AppState, g: Gesture, index?: number, shown?: ListSn
         effects: [{ kind: "send", frame: sessionsSwitch(id) }],
       };
     }
-    if (g === "click") return { state: { ...s, phase: "recording", scrollPage: null }, effects: [{ kind: "startMic" }] };
+    if (g === "click") return { state: { ...s, phase: "recording", scrollLine: null }, effects: [{ kind: "startMic" }] };
     if (g === "doubleClick") return { state: { ...s, screen: "list", phase: "idle", pending: null }, effects: [{ kind: "send", frame: sessionsList() }] };
+    // The firmware scrolls the body itself and only reports a swipe at the top or
+    // bottom edge; these move the window it scrolls (see ui/stream.ts).
     if (g === "scrollUp") {
-      const prev = previousThreadViewportIndex(s.stream, s.scrollPage);
-      return prev === s.scrollPage ? { state: s, effects: [] } : { state: { ...s, scrollPage: prev }, effects: [] };
+      const prev = scrollUpLine(s.stream, s.scrollLine);
+      return prev === s.scrollLine ? { state: s, effects: [] } : { state: { ...s, scrollLine: prev }, effects: [] };
     }
     if (g === "scrollDown") {
-      const next = nextThreadViewportCursor(s.stream, s.scrollPage);
-      return next === s.scrollPage ? { state: s, effects: [] } : { state: { ...s, scrollPage: next }, effects: [] };
+      const next = scrollDownLine(s.stream, s.scrollLine);
+      return next === s.scrollLine ? { state: s, effects: [] } : { state: { ...s, scrollLine: next }, effects: [] };
     }
     return { state: s, effects: [] };
   }
@@ -146,7 +148,7 @@ export function dispatch(s: AppState, g: Gesture, index?: number, shown?: ListSn
     if (g === "click" && s.pending) {
       const text = s.pending.transcript;
       return {
-        state: { ...s, stream: [...s.stream, { kind: "user", text }], pending: null, phase: "idle", turn: "thinking", scrollPage: null },
+        state: { ...s, stream: [...s.stream, { kind: "user", text }], pending: null, phase: "idle", turn: "thinking", scrollLine: null },
         effects: [{ kind: "send", frame: textMsg(text) }],
       };
     }

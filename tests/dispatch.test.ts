@@ -2,7 +2,7 @@ import { describe, it, expect } from "vitest";
 import { dispatch } from "../src/input/dispatch";
 import { type AppState } from "../src/state/store";
 import { sessionsNew, sessionsSwitch, textMsg, sessionsList } from "../src/protocol";
-import { threadPages } from "../src/ui/stream";
+import { THREAD_VIEWPORT_LINES, threadWindow } from "../src/ui/stream";
 import { buildListView } from "../src/ui/views";
 import { online } from "./helpers";
 
@@ -76,9 +76,9 @@ function session(phase: AppState["phase"]): AppState {
 
 describe("dispatch: session idle", () => {
   it("tap starts recording", () => {
-    const r = dispatch({ ...session("idle"), scrollPage: 3 }, "click");
+    const r = dispatch({ ...session("idle"), scrollLine: 3 }, "click");
     expect(r.state.phase).toBe("recording");
-    expect(r.state.scrollPage).toBeNull();
+    expect(r.state.scrollLine).toBeNull();
     expect(r.effects).toEqual([{ kind: "startMic" }]);
   });
   it("double-press returns to the list", () => {
@@ -135,8 +135,8 @@ describe("dispatch: session review", () => {
     expect(r.effects).toEqual([{ kind: "send", frame: sessionsList() }]);
   });
   it("tap send resets scroll to follow mode (null)", () => {
-    const r = dispatch({ ...review("hello"), scrollPage: 3 }, "click");
-    expect(r.state.scrollPage).toBeNull();
+    const r = dispatch({ ...review("hello"), scrollLine: 3 }, "click");
+    expect(r.state.scrollLine).toBeNull();
   });
 });
 
@@ -163,24 +163,24 @@ function longSession(): AppState {
 }
 
 describe("dispatch: session idle scrolling", () => {
-  it("scrollUp from follow moves to the previous measured viewport", () => {
-    const pages = threadPages(longSession().stream);
+  it("scrollUp from follow holds the window one line above the newest screenful", () => {
+    const total = threadWindow(longSession().stream, null).totalLines;
     const r = dispatch(longSession(), "scrollUp");
-    expect(r.state.scrollPage).toBe(pages.length - 2);
+    expect(r.state.scrollLine).toBe(total - THREAD_VIEWPORT_LINES - 1);
     expect(r.effects).toEqual([]);
   });
-  it("scrollUp clamps at the first viewport", () => {
-    const r = dispatch({ ...longSession(), scrollPage: 0 }, "scrollUp");
-    expect(r.state.scrollPage).toBe(0);
+  it("scrollUp clamps at the first line", () => {
+    const r = dispatch({ ...longSession(), scrollLine: 0 }, "scrollUp");
+    expect(r.state.scrollLine).toBe(0);
   });
-  it("scrollDown to the latest viewport resumes follow (null)", () => {
-    const pages = threadPages(longSession().stream);
-    const r = dispatch({ ...longSession(), scrollPage: pages.length - 2 }, "scrollDown");
-    expect(r.state.scrollPage).toBeNull();
+  it("scrollDown back to the newest screenful resumes follow (null)", () => {
+    const total = threadWindow(longSession().stream, null).totalLines;
+    const r = dispatch({ ...longSession(), scrollLine: total - THREAD_VIEWPORT_LINES - 1 }, "scrollDown");
+    expect(r.state.scrollLine).toBeNull();
   });
   it("scrollDown while already following is a no-op", () => {
-    const r = dispatch({ ...longSession(), scrollPage: null }, "scrollDown");
-    expect(r.state.scrollPage).toBeNull();
+    const r = dispatch({ ...longSession(), scrollLine: null }, "scrollDown");
+    expect(r.state.scrollLine).toBeNull();
   });
   it("scrollUp on a single-page stream stays in follow mode (no-op)", () => {
     const s: AppState = {
@@ -188,7 +188,7 @@ describe("dispatch: session idle scrolling", () => {
       stream: [{ kind: "user", text: "hi" }],
     };
     const r = dispatch(s, "scrollUp");
-    expect(r.state.scrollPage).toBeNull();
+    expect(r.state.scrollLine).toBeNull();
   });
 });
 

@@ -60,7 +60,7 @@ describe("reduce: sessions", () => {
       pending: { transcript: "draft" },
       phase: "review" as const,
       turn: "working" as const,
-      scrollPage: 2,
+      scrollLine: 2,
       sessions: { items: [], active: "s1" },
       history: { loadingFor: "s1", failedFor: null },
     };
@@ -73,7 +73,7 @@ describe("reduce: sessions", () => {
     expect(next.pending).toEqual({ transcript: "draft" });
     expect(next.phase).toBe("review");
     expect(next.turn).toBe("working");
-    expect(next.scrollPage).toBeNull();
+    expect(next.scrollLine).toBeNull();
   });
   it("ignores stale history for a session that is no longer active", () => {
     const s: AppState = {
@@ -127,14 +127,14 @@ describe("reduce: stream", () => {
     expect(s.stream).toEqual([{ kind: "banner", text: "model: x\ncwd: y" }]);
   });
   it("assistant output AFTER a user item is assistant text", () => {
-    let s: AppState = { ...online(), stream: [{ kind: "user", text: "hi" }], scrollPage: 2 };
+    let s: AppState = { ...online(), stream: [{ kind: "user", text: "hi" }], scrollLine: 2 };
     s = reduce(s, { t: "assistant.delta", text: "It's" });
     s = reduce(s, { t: "assistant.delta", text: " Friday" });
     expect(s.stream).toEqual([
       { kind: "user", text: "hi" },
       { kind: "assistant", text: "It's Friday" },
     ]);
-    expect(s.scrollPage).toBeNull();
+    expect(s.scrollLine).toBeNull();
   });
   it("a full assistant frame after a user item appends assistant text", () => {
     let s: AppState = { ...online(), stream: [{ kind: "user", text: "hi" }] };
@@ -167,9 +167,9 @@ describe("reduce: stream", () => {
     ]);
   });
   it("pushes a running tool on tool.start and sets turn=working", () => {
-    let s = reduce({ ...online(), scrollPage: 2 }, { t: "tool.start", name: "terminal" });
+    let s = reduce({ ...online(), scrollLine: 2 }, { t: "tool.start", name: "terminal" });
     expect(s.turn).toBe("working");
-    expect(s.scrollPage).toBeNull();
+    expect(s.scrollLine).toBeNull();
     expect(s.stream).toEqual([{ kind: "tool", name: "terminal", running: true }]);
   });
   it("patches the matching running tool to done on tool.end", () => {
@@ -195,11 +195,11 @@ describe("reduce: stream", () => {
 
 describe("reduce: transcript guard", () => {
   it("sets pending + review only when phase is transcribing", () => {
-    const s = { ...online(), screen: "session" as const, phase: "transcribing" as const, scrollPage: 2 };
+    const s = { ...online(), screen: "session" as const, phase: "transcribing" as const, scrollLine: 2 };
     const next = reduce(s, { t: "transcript", text: "add dark mode" });
     expect(next.pending).toEqual({ transcript: "add dark mode" });
     expect(next.phase).toBe("review");
-    expect(next.scrollPage).toBeNull();
+    expect(next.scrollLine).toBeNull();
   });
   it("ignores a transcript that arrives in any other phase (cancel path)", () => {
     const s = { ...online(), screen: "session" as const, phase: "idle" as const };

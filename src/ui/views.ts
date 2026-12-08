@@ -4,7 +4,7 @@ import type { AppState, StreamItem } from "../state/store";
 import { barText, connDot, isAuthFailed, isConnected, isHistoryLoading, isHistoryUnavailable, offlineText } from "../state/store";
 import { IDS, setText, showListPage, showLoadingPage } from "./render";
 import { LOADING_SESSIONS_ROW, fitRow, fitWidth, orderedSessions, sessionListRows, truncateTitle } from "./session-list";
-import { currentThreadViewport } from "./stream";
+import { tailStartLine, threadWindow } from "./stream";
 
 export function truncateRow(title: string): string {
   return truncateTitle(title);
@@ -190,7 +190,8 @@ function emptyBody(s: AppState): string {
 }
 
 function threadViewportText(s: AppState): string {
-  return currentThreadViewport(displayThreadItems(s), s.scrollPage).content;
+  // Review shows the pending transcript at the bottom, so it always follows.
+  return threadWindow(displayThreadItems(s), s.phase === "idle" ? s.scrollLine : null).content;
 }
 
 function displayThreadItems(s: AppState): StreamItem[] {
@@ -205,12 +206,12 @@ const STATUS_WIDTH_PX = 568;
 
 export function statusText(s: AppState): string {
   const base = barText(s);
-  const items = displayThreadItems(s);
-  if (s.phase !== "idle" || items.length === 0) return fitWidth(base, STATUS_WIDTH_PX);
+  if (!isReadingHistory(s)) return fitWidth(base, STATUS_WIDTH_PX);
+  const suffix = " · history";
+  return fitWidth(base, STATUS_WIDTH_PX - getTextWidth(suffix)) + suffix;
+}
 
-  // The page counter is kept whole; the message before it gives way.
-  const viewport = currentThreadViewport(items, s.scrollPage);
-  if (viewport.total <= 1) return fitWidth(base, STATUS_WIDTH_PX);
-  const counter = ` · ${viewport.index + 1}/${viewport.total}`;
-  return fitWidth(base, STATUS_WIDTH_PX - getTextWidth(counter)) + counter;
+function isReadingHistory(s: AppState): boolean {
+  if (s.phase !== "idle" || s.scrollLine === null) return false;
+  return s.scrollLine < tailStartLine(threadWindow(s.stream, s.scrollLine).totalLines);
 }

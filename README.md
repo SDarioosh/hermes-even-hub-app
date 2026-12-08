@@ -149,12 +149,18 @@ what's happening now:
 | Bar | Meaning |
 |-----|---------|
 | `ready` | session open, awaiting your tap |
+| `ready · history` | scrolled up into older messages |
 | `offline · tap to reconnect` | no bridge connection; a tap reconnects now |
 | `🎤 recording…` | mic on (tap to stop) |
 | `transcribing…` | Whisper running on the Mac |
 | `tap = send · swipe↓ = redo` | transcript shown, awaiting confirm |
 | `thinking…` | turn sent, before first token |
 | `working… (<tool>)` | a tool is active |
+
+Chat history scrolls a line at a time. The body follows the newest text; swipe up and it
+holds an older stretch of the chat that the glasses scroll themselves (with their scrollbar),
+and each swipe past its top edge reaches back one more line. Swiping back down past the newest
+line returns to following. New reply text, or a tap to record, jumps back to the newest line.
 
 ## Voice Input
 

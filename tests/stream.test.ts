@@ -6,12 +6,10 @@ import {
   VIEWPORT_BYTE_BUDGET,
   byteLength,
   clampToBudget,
-  currentThreadViewport,
-  nextThreadViewportCursor,
-  previousThreadViewportIndex,
+  scrollDownLine,
+  scrollUpLine,
   streamToText,
-  threadPages,
-  threadViewports,
+  threadWindow,
   wrapTextLines,
 } from "../src/ui/stream";
 import type { StreamItem } from "../src/state/store";
@@ -71,29 +69,63 @@ describe("measured wrapping", () => {
   });
 });
 
-describe("threadPages", () => {
-  it("renders then returns measured viewports", () => {
+const numbered = (n: number): StreamItem[] =>
+  [{ kind: "assistant", text: Array.from({ length: n }, (_, i) => `line ${i + 1}`).join("\n") }];
+const lineOf = (n: number) => `line ${n}`;
+
+describe("threadWindow", () => {
+  it("follows with exactly the newest screenful, so the firmware has nothing to scroll", () => {
+    const w = threadWindow(numbered(20), null);
+    expect(w.content.split("\n")).toHaveLength(THREAD_VIEWPORT_LINES);
+    expect(w.content.split("\n").at(-1)).toBe(lineOf(20));
+    expect(w.startLine).toBe(20 - THREAD_VIEWPORT_LINES);
+  });
+
+  it("shows a short thread whole", () => {
     const items: StreamItem[] = [{ kind: "user", text: "hi" }];
-    expect(threadPages(items)).toEqual(["> hi"]);
+    expect(threadWindow(items, null).content).toBe("> hi");
   });
 
-  it("creates overlapping viewport windows by measured line capacity", () => {
-    const lines = Array.from({ length: THREAD_VIEWPORT_LINES + 1 }, (_, i) => `line ${i + 1}`);
-    const items: StreamItem[] = [{ kind: "assistant", text: lines.join("\n") }];
-    const viewports = threadViewports(items);
-
-    expect(viewports).toHaveLength(2);
-    expect(viewports[0].content).toBe(lines.slice(0, THREAD_VIEWPORT_LINES).join("\n"));
-    expect(viewports[1].content).toBe(lines.slice(1).join("\n"));
+  it("holds a window that starts at scrollLine and runs past one screen", () => {
+    const w = threadWindow(numbered(20), 3);
+    const shown = w.content.split("\n");
+    expect(shown[0]).toBe(lineOf(4));
+    expect(shown.length).toBeGreaterThan(THREAD_VIEWPORT_LINES);
+    expect(w.endLine).toBe(3 + shown.length);
   });
 
-  it("uses null as follow-latest mode", () => {
-    const lines = Array.from({ length: THREAD_VIEWPORT_LINES + 1 }, (_, i) => `line ${i + 1}`);
-    const items: StreamItem[] = [{ kind: "assistant", text: lines.join("\n") }];
+  it("treats a held line at or past the newest screenful as following", () => {
+    expect(threadWindow(numbered(20), 15)).toEqual(threadWindow(numbered(20), null));
+  });
+});
 
-    expect(currentThreadViewport(items, null).index).toBe(1);
-    expect(previousThreadViewportIndex(items, null)).toBe(0);
-    expect(nextThreadViewportCursor(items, 0)).toBeNull();
+describe("scrolling by line", () => {
+  const items = numbered(20);
+  const tail = 20 - THREAD_VIEWPORT_LINES;
+
+  it("swipe up from follow starts the window one line earlier", () => {
+    expect(scrollUpLine(items, null)).toBe(tail - 1);
+  });
+  it("swipe up from a held window moves it one more line", () => {
+    expect(scrollUpLine(items, 5)).toBe(4);
+  });
+  it("swipe up at the very top stays put", () => {
+    expect(scrollUpLine(items, 0)).toBe(0);
+  });
+  it("swipe up on a thread that fits stays in follow mode", () => {
+    expect(scrollUpLine(numbered(3), null)).toBeNull();
+  });
+  it("swipe down while following does nothing", () => {
+    expect(scrollDownLine(items, null)).toBeNull();
+  });
+  it("swipe down at the bottom of a held window continues one line past its last screenful", () => {
+    const long = numbered(200);
+    const w = threadWindow(long, 0);
+    expect(w.endLine).toBeGreaterThan(THREAD_VIEWPORT_LINES);
+    expect(scrollDownLine(long, 0)).toBe(w.endLine - THREAD_VIEWPORT_LINES + 1);
+  });
+  it("swipe down that reaches the newest screenful resumes follow", () => {
+    expect(scrollDownLine(items, tail - 1)).toBeNull();
   });
 });
 
@@ -113,10 +145,11 @@ describe("the SDK's silent byte limit", () => {
   // rebuildPageContainer and textContainerUpgrade reject content over ~999
   // bytes by resolving false — no throw, no log, the screen just does not
   // change. Wrapping is by pixel width, which does not bound UTF-8 length.
-  it("keeps every viewport under the budget for wide non-ASCII text", () => {
+  it("keeps every window under the budget for wide non-ASCII text", () => {
     const stream = [{ kind: "assistant" as const, text: "日本語のとても長い返事。".repeat(60) }];
-    for (const page of threadPages(stream)) {
-      expect(byteLength(page)).toBeLessThanOrEqual(VIEWPORT_BYTE_BUDGET);
+    const total = threadWindow(stream, null).totalLines;
+    for (const at of [null, 0, Math.floor(total / 2)]) {
+      expect(byteLength(threadWindow(stream, at).content)).toBeLessThanOrEqual(VIEWPORT_BYTE_BUDGET);
     }
   });
 
