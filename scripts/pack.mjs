@@ -1,0 +1,60 @@
+#!/usr/bin/env node
+// Build a sideloadable .ehpk for YOUR bridge address.
+//
+// Even Hub only lets a packaged app reach origins listed in its manifest, and wildcards are not
+// supported, so the package is tied to one bridge URL (normally wss://<machine>.<tailnet>.ts.net:8443).
+//
+// Usage: npm run pack -- wss://<machine>.<tailnet>.ts.net:8443
+//    or: BRIDGE_URL=wss://... npm run pack
+import { execFileSync } from "node:child_process";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+
+function readEnvFile(path) {
+  if (!existsSync(path)) return {};
+  const out = {};
+  for (const line of readFileSync(path, "utf8").split(/\r?\n/)) {
+    const m = /^\s*([A-Z0-9_]+)\s*=\s*(.*)\s*$/.exec(line);
+    if (m) out[m[1]] = m[2].replace(/^["']|["']$/g, "");
+  }
+  return out;
+}
+
+const env = { ...readEnvFile(".env"), ...readEnvFile(".env.production"), ...readEnvFile(".env.local"), ...readEnvFile(".env.production.local") };
+for (const key of ["VITE_BRIDGE_TOKEN", "VITE_BRIDGE_AUTOCONNECT"]) {
+  if (env[key] || process.env[key]) {
+    console.error(
+      `Refusing to pack: ${key} is set, and Vite would bake it into the package.\n` +
+        "Remove it from .env.local (enter the bridge URL and token on the phone instead), then run pack again."
+    );
+    process.exit(1);
+  }
+}
+
+const raw = process.argv[2] || process.env.BRIDGE_URL || "";
+let url;
+try {
+  url = new URL(raw);
+} catch {
+  console.error("Give your bridge URL, e.g. npm run pack -- wss://<machine>.<tailnet>.ts.net:8443");
+  process.exit(1);
+}
+if (!["wss:", "ws:"].includes(url.protocol)) {
+  console.error(`The bridge URL must start with wss:// (got ${url.protocol}//).`);
+  process.exit(1);
+}
+if (url.protocol !== "wss:") {
+  console.error(`Warning: ${url.host} is not wss://. Even Hub only allows plain ws/http for local development.`);
+}
+
+const secure = url.protocol === "wss:";
+const whitelist = [`${url.protocol}//${url.host}`, `${secure ? "https" : "http"}://${url.host}`];
+const manifest = JSON.parse(readFileSync("app.json", "utf8"));
+manifest.permissions.find((p) => p.name === "network").whitelist = whitelist;
+// Written next to app.json (and gitignored) so your tailnet name never lands in a commit.
+writeFileSync("app.local.json", `${JSON.stringify(manifest, null, 2)}\n`);
+console.log(`network whitelist: ${whitelist.join(", ")}`);
+
+const run = (cmd, args) => execFileSync(cmd, args, { stdio: "inherit" });
+run("npm", ["run", "build"]);
+run("npx", ["evenhub", "pack", "app.local.json", "dist", "-o", "hermes.ehpk"]);
+console.log("Built hermes.ehpk");
