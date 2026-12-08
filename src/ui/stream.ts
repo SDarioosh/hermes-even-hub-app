@@ -10,21 +10,13 @@ export const THREAD_BODY = {
   height: 200,
   padding: 4,
   lineHeight: 27,
-  overlapLines: 2,
 } as const;
 
 export const THREAD_BODY_INNER_WIDTH = THREAD_BODY.width - 2 * THREAD_BODY.padding;
 export const THREAD_BODY_INNER_HEIGHT = THREAD_BODY.height - 2 * THREAD_BODY.padding;
 export const THREAD_VIEWPORT_LINES = Math.floor(THREAD_BODY_INNER_HEIGHT / THREAD_BODY.lineHeight);
-export const THREAD_SCROLL_STRIDE_LINES = THREAD_VIEWPORT_LINES - THREAD_BODY.overlapLines;
-
-export interface ThreadViewport {
-  index: number;
-  total: number;
-  startLine: number;
-  endLine: number;
-  content: string;
-}
+/** Lines an app-driven swipe moves; matches the firmware's own one line per swipe. */
+export const THREAD_SCROLL_STEP_LINES = 1;
 
 function renderItem(it: StreamItem): string {
   if (it.kind === "user") return `> ${it.text}`;
@@ -48,32 +40,70 @@ export function wrapTextLines(text: string, maxWidth = THREAD_BODY_INNER_WIDTH):
   return lines.length ? lines : [""];
 }
 
-export function threadViewports(items: StreamItem[]): ThreadViewport[] {
-  return viewportsForText(streamToText(items));
+/**
+ * Scrolling is half native, half ours, because of how the firmware behaves
+ * (seen in the simulator):
+ *
+ * - An event-capture text container whose text overflows scrolls itself, one
+ *   line per swipe, with a scrollbar, and tells us nothing until a swipe hits
+ *   the top or bottom edge (SCROLL_TOP_EVENT / SCROLL_BOTTOM_EVENT).
+ * - Any textContainerUpgrade of that container, even with identical text,
+ *   snaps it back to the top. There is no API to set the scroll position.
+ *
+ * So following the newest text shows exactly the last screenful (no overflow,
+ * nothing for the firmware to scroll). Reading history shows a window that
+ * STARTS at `scrollLine` and runs down as far as the byte budget allows: the
+ * firmware scrolls it downward natively, and each swipe up past its top edge
+ * starts the window one line earlier.
+ */
+export interface ThreadWindow {
+  /** First wrapped line shown; the firmware draws the window from here. */
+  startLine: number;
+  /** One past the last wrapped line sent. */
+  endLine: number;
+  totalLines: number;
+  content: string;
 }
 
-export function threadPages(items: StreamItem[]): string[] {
-  return threadViewports(items).map((viewport) => viewport.content);
+export function threadLines(items: StreamItem[]): string[] {
+  return wrapTextLines(streamToText(items));
 }
 
-export function currentThreadViewport(items: StreamItem[], scrollPage: number | null): ThreadViewport {
-  const viewports = threadViewports(items);
-  const idx = scrollPage === null ? viewports.length - 1 : clampIndex(scrollPage, viewports.length);
-  return viewports[idx] ?? emptyViewport();
+/** Where the follow-latest screenful starts. */
+export function tailStartLine(totalLines: number): number {
+  return Math.max(0, totalLines - THREAD_VIEWPORT_LINES);
 }
 
-export function previousThreadViewportIndex(items: StreamItem[], scrollPage: number | null): number | null {
-  const viewports = threadViewports(items);
-  if (viewports.length <= 1) return null;
-  const current = scrollPage === null ? viewports.length - 1 : clampIndex(scrollPage, viewports.length);
-  return current === 0 ? 0 : current - 1;
+export function threadWindow(items: StreamItem[], scrollLine: number | null): ThreadWindow {
+  const lines = threadLines(items);
+  const total = lines.length;
+  if (scrollLine === null || scrollLine >= tailStartLine(total)) {
+    const startLine = tailStartLine(total);
+    return { startLine, endLine: total, totalLines: total, content: clampToBudget(lines.slice(startLine)) };
+  }
+  const startLine = Math.max(0, scrollLine);
+  const { content, count } = fillFromFront(lines.slice(startLine));
+  return { startLine, endLine: startLine + count, totalLines: total, content };
 }
 
-export function nextThreadViewportCursor(items: StreamItem[], scrollPage: number | null): number | null {
-  if (scrollPage === null) return null;
-  const viewports = threadViewports(items);
-  const next = clampIndex(scrollPage, viewports.length) + 1;
-  return next >= viewports.length - 1 ? null : next;
+/** Swipe up hit the top edge: start one step earlier, or null if already at the top. */
+export function scrollUpLine(items: StreamItem[], scrollLine: number | null): number | null {
+  const w = threadWindow(items, scrollLine);
+  if (w.startLine === 0) return scrollLine;
+  return Math.max(0, w.startLine - THREAD_SCROLL_STEP_LINES);
+}
+
+/**
+ * Swipe down hit the bottom edge of the held window, so the wearer is looking
+ * at its last screenful. Continue one step past that; reaching the newest
+ * screenful resumes follow mode (null).
+ */
+export function scrollDownLine(items: StreamItem[], scrollLine: number | null): number | null {
+  if (scrollLine === null) return null;
+  const w = threadWindow(items, scrollLine);
+  const visibleTop = Math.max(w.startLine, w.endLine - THREAD_VIEWPORT_LINES);
+  const next = visibleTop + THREAD_SCROLL_STEP_LINES;
+  return next >= tailStartLine(w.totalLines) ? null : next;
 }
 
 /**
@@ -116,31 +146,20 @@ export function clampToBudget(lines: string[], maxBytes = VIEWPORT_BYTE_BUDGET):
   return capped.slice(start).join("\n");
 }
 
-function viewportsForText(text: string): ThreadViewport[] {
-  const lines = wrapTextLines(text);
-  const starts = viewportStarts(lines.length);
-  const total = starts.length;
-  return starts.map((startLine, index) => {
-    const endLine = Math.min(startLine + THREAD_VIEWPORT_LINES, lines.length);
-    return {
-      index,
-      total,
-      startLine,
-      endLine,
-      content: clampToBudget(lines.slice(startLine, endLine)),
-    };
-  });
-}
 
-function viewportStarts(lineCount: number): number[] {
-  if (lineCount <= THREAD_VIEWPORT_LINES) return [0];
 
-  const starts: number[] = [];
-  const stride = Math.max(1, THREAD_SCROLL_STRIDE_LINES);
-  const lastStart = lineCount - THREAD_VIEWPORT_LINES;
-  for (let start = 0; start < lastStart; start += stride) starts.push(start);
-  if (starts[starts.length - 1] !== lastStart) starts.push(lastStart);
-  return starts;
+/** The held window: keep lines from the FRONT (the window's top) while they fit the budget. */
+function fillFromFront(lines: string[], maxBytes = VIEWPORT_BYTE_BUDGET): { content: string; count: number } {
+  const kept: string[] = [];
+  let bytes = 0;
+  for (const line of lines) {
+    const capped = clampLineBytes(line, maxBytes);
+    const cost = byteLength(capped) + (kept.length ? 1 : 0);
+    if (kept.length && bytes + cost > maxBytes) break;
+    kept.push(capped);
+    bytes += cost;
+  }
+  return { content: kept.join("\n"), count: kept.length };
 }
 
 function wrapExplicitLine(line: string, maxWidth: number): string[] {
@@ -196,10 +215,4 @@ function splitLongToken(token: string, maxWidth: number): string[] {
   return parts;
 }
 
-function clampIndex(index: number, total: number): number {
-  return Math.max(0, Math.min(index, total - 1));
-}
 
-function emptyViewport(): ThreadViewport {
-  return { index: 0, total: 1, startLine: 0, endLine: 0, content: "" };
-}

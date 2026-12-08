@@ -150,7 +150,7 @@ describe("renderSession", () => {
     await renderSession(bridge, s);
     expect(calls[2]).toBe("> hi\nHello.\n> add dark mode");
   });
-  it("renders the held page when scrollPage is an absolute index", async () => {
+  it("renders the held window from scrollLine", async () => {
     const calls: Record<number, string> = {};
     const bridge = { textContainerUpgrade: vi.fn(async (u: any) => { calls[u.containerID] = u.content; }) } as any;
     const big = "x".repeat(800); // multiple measured viewport windows
@@ -158,13 +158,13 @@ describe("renderSession", () => {
       ...online(), screen: "session", phase: "idle",
       sessions: { items: [{ id: "a", title: "A", updated: 0 }], active: "a" },
       stream: [{ kind: "user", text: "hi" }, { kind: "assistant", text: big }],
-      scrollPage: 0,
+      scrollLine: 0,
     };
-    const { threadPages } = await import("../src/ui/stream");
+    const { threadWindow } = await import("../src/ui/stream");
     await renderSession(bridge, s);
-    expect(calls[2]).toBe(threadPages(s.stream)[0]); // IDS.body shows page 0
+    expect(calls[2]).toBe(threadWindow(s.stream, 0).content); // IDS.body starts at line 0
   });
-  it("adds viewport position to the status line for long threads", async () => {
+  it("marks the status line while reading history", async () => {
     const calls: Record<number, string> = {};
     const bridge = { textContainerUpgrade: vi.fn(async (u: any) => { calls[u.containerID] = u.content; }) } as any;
     const big = "x".repeat(800);
@@ -172,10 +172,9 @@ describe("renderSession", () => {
       ...online(), screen: "session", phase: "idle",
       sessions: { items: [{ id: "a", title: "A", updated: 0 }], active: "a" },
       stream: [{ kind: "user", text: "hi" }, { kind: "assistant", text: big }],
-      scrollPage: 0,
+      scrollLine: 0,
     };
-    const { threadPages } = await import("../src/ui/stream");
     await renderSession(bridge, s);
-    expect(calls[3]).toBe(`ready · 1/${threadPages(s.stream).length}`);
+    expect(calls[3]).toBe("ready · history");
   });
 });

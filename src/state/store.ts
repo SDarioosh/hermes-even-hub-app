@@ -17,7 +17,7 @@ export interface AppState {
   stream: StreamItem[];
   pending: { transcript: string } | null;
   turn: Turn;
-  scrollPage: number | null; // null = follow latest viewport; number = measured viewport index (held)
+  scrollLine: number | null; // null = follow the newest lines; number = wrapped line the held window starts at
   /** The bridge supports models.list / model.set (hello.ok caps.models). */
   modelsSupported: boolean;
   models: ModelsState;
@@ -57,7 +57,7 @@ export function initialState(): AppState {
     stream: [],
     pending: null,
     turn: "idle",
-    scrollPage: null,
+    scrollLine: null,
     modelsSupported: false,
     models: { loaded: false, current: null, providers: [], note: "", provider: null, switching: false, requested: null, failed: "" },
     notice: "",
@@ -165,23 +165,23 @@ export function reduce(s: AppState, m: ServerMsg): AppState {
         stream: m.items,
         // Leave phase, pending and turn alone: the wearer may already be recording, or
         // reviewing a transcript, when a slow history (or a reconnect's reload) lands.
-        scrollPage: null,
+        scrollLine: null,
       };
     case "error":
       // The socket is still up, so the connection state stays as it is. A failed
       // transcription would otherwise leave the wearer stuck on "transcribing…".
       return { ...s, notice: m.msg, phase: s.phase === "transcribing" ? "idle" : s.phase };
     case "assistant.delta":
-      return { ...s, history: { loadingFor: null, failedFor: null }, stream: appendStream(s.stream, m.text), scrollPage: null };
+      return { ...s, history: { loadingFor: null, failedFor: null }, stream: appendStream(s.stream, m.text), scrollLine: null };
     case "assistant":
-      return { ...s, history: { loadingFor: null, failedFor: null }, stream: replaceAssistantSnapshot(s.stream, m.text), scrollPage: null };
+      return { ...s, history: { loadingFor: null, failedFor: null }, stream: replaceAssistantSnapshot(s.stream, m.text), scrollLine: null };
     case "tool.start":
       return {
         ...s,
         history: { loadingFor: null, failedFor: null },
         stream: [...s.stream, { kind: "tool", name: m.name, label: m.label, running: true }],
         turn: "working",
-        scrollPage: null,
+        scrollLine: null,
       };
     case "tool.end":
       return { ...s, stream: patchTool(s.stream, m.name, m.ok) };
@@ -190,7 +190,7 @@ export function reduce(s: AppState, m: ServerMsg): AppState {
     case "transcript":
       if (s.phase !== "transcribing") return s;
       return m.text.trim()
-        ? { ...s, pending: { transcript: m.text }, phase: "review", scrollPage: null }
+        ? { ...s, pending: { transcript: m.text }, phase: "review", scrollLine: null }
         : { ...s, phase: "idle" };
     default:
       return s;

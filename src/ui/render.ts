@@ -43,6 +43,7 @@ function loadingTextObject(content = "loading sessions...\nconnecting bridge"): 
 // every session render. createStartUpPageContainer is one-shot, so re-entering a
 // session uses rebuildPageContainer; renderSession() then fills content in-place.
 export async function showSessionPage(bridge: EvenAppBridge): Promise<void> {
+  forgetShownText(bridge);
   await bridge.rebuildPageContainer(new RebuildPageContainer({
     containerTotalNum: 4,
     textObject: chatTextObjects(),
@@ -68,6 +69,7 @@ function listContainer(rows: string[]): ListContainerProperty[] {
 
 // Boot lands on the list, so the one-shot startup page IS the list.
 export async function createListStartup(bridge: EvenAppBridge, rows: string[]): Promise<void> {
+  forgetShownText(bridge);
   await bridge.createStartUpPageContainer(new CreateStartUpPageContainer({
     containerTotalNum: 1,
     listObject: listContainer(rows),
@@ -75,6 +77,7 @@ export async function createListStartup(bridge: EvenAppBridge, rows: string[]): 
 }
 
 export async function createLoadingStartup(bridge: EvenAppBridge): Promise<void> {
+  forgetShownText(bridge);
   await bridge.createStartUpPageContainer(new CreateStartUpPageContainer({
     containerTotalNum: 1,
     textObject: loadingTextObject(),
@@ -82,6 +85,7 @@ export async function createLoadingStartup(bridge: EvenAppBridge): Promise<void>
 }
 
 export async function createSetupStartup(bridge: EvenAppBridge): Promise<void> {
+  forgetShownText(bridge);
   await bridge.createStartUpPageContainer(new CreateStartUpPageContainer({
     containerTotalNum: 1,
     textObject: [
@@ -101,6 +105,7 @@ export async function createSetupStartup(bridge: EvenAppBridge): Promise<void> {
 }
 
 export async function showLoadingPage(bridge: EvenAppBridge, content: string): Promise<void> {
+  forgetShownText(bridge);
   await bridge.rebuildPageContainer(new RebuildPageContainer({
     containerTotalNum: 1,
     textObject: loadingTextObject(content),
@@ -108,13 +113,31 @@ export async function showLoadingPage(bridge: EvenAppBridge, content: string): P
 }
 
 export async function showListPage(bridge: EvenAppBridge, rows: string[]): Promise<void> {
+  forgetShownText(bridge);
   await bridge.rebuildPageContainer(new RebuildPageContainer({
     containerTotalNum: 1,
     listObject: listContainer(rows),
   }));
 }
 
+/**
+ * What each text container on the current page last showed, per bridge.
+ *
+ * Any textContainerUpgrade of the scrolling body snaps the firmware's native
+ * scroll back to the top, even when the text is identical, so a status-only
+ * render must not touch the body. A page rebuild starts the record afresh.
+ */
+const shownText = new WeakMap<EvenAppBridge, Map<number, string>>();
+
+function forgetShownText(bridge: EvenAppBridge): void {
+  shownText.delete(bridge);
+}
+
 export async function setText(bridge: EvenAppBridge, id: number, content: string): Promise<void> {
+  let shown = shownText.get(bridge);
+  if (!shown) shownText.set(bridge, shown = new Map());
+  if (shown.get(id) === content) return;
+  shown.set(id, content);
   await bridge.textContainerUpgrade(new TextContainerUpgrade({
     containerID: id,
     containerName: NAMES[id],

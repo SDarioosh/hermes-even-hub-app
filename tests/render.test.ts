@@ -22,6 +22,24 @@ describe("setText", () => {
     expect(arg.contentLength).toBe(0);
     expect(arg.content).toBe("x");
   });
+  // Any upgrade of the scrolling body, identical text included, snaps the
+  // firmware's native scroll back to the top.
+  it("skips a container whose text has not changed", async () => {
+    const b = fakeBridge();
+    await setText(b, IDS.body, "x");
+    await setText(b, IDS.body, "x");
+    await setText(b, IDS.status, "x");
+    expect(b.textContainerUpgrade).toHaveBeenCalledTimes(2);
+    await setText(b, IDS.body, "y");
+    expect(b.textContainerUpgrade).toHaveBeenCalledTimes(3);
+  });
+  it("sends the text again after the page is rebuilt", async () => {
+    const b = fakeBridge();
+    await setText(b, IDS.body, "x");
+    await showSessionPage(b);
+    await setText(b, IDS.body, "x");
+    expect(b.textContainerUpgrade).toHaveBeenCalledTimes(2);
+  });
 });
 
 describe("list pages", () => {
