@@ -93,9 +93,8 @@ The profile is persisted under `hermes.connectionProfile.v1`. Older `hermes.last
 `hermes.activeSession` values are read as a migration fallback. If no valid profile exists,
 the glasses show `Open phone app to configure bridge.` and do not attempt a WebSocket connection.
 
-`app.json` ships with `https://*.ts.net` and `wss://*.ts.net` for the Tailscale Serve path.
-For local sideload testing, edit `app.json` to include an exact `ws://...` host if the Even
-review/runtime path does not accept the wildcard Tailscale entries.
+`app.json` ships with an empty network whitelist: Even Hub does not accept wildcards, so
+`npm run pack` writes your exact bridge origin into a gitignored `app.local.json` (see Packaging).
 
 ## Interaction model (Terminal-style)
 
@@ -168,11 +167,19 @@ tool-call rows.
 
 ## Packaging
 
+Even Hub only lets a packaged app reach origins listed in its manifest, with no wildcards, so
+the package is built for your bridge URL (the App URL that bridge setup prints):
+
 ```bash
-npm run pack
+npm run pack -- wss://<machine>.<tailnet>.ts.net:8443
 ```
 
-Produces `hermes-even-hub-app.ehpk`. Sideload via `evenhub qr` during development.
+This writes `app.local.json` (gitignored) with your `wss://` and `https://` origins and builds
+`hermes.ehpk`. Upload it with Even's CLI (`npx evenhub login`, then `npx evenhub create hermes.ehpk
+--name Hermes --tagline "Hermes agent on your glasses"` the first time, `npx evenhub upload
+hermes.ehpk -m "<what changed>"` after bumping `version` in `app.json`). The pack script refuses
+to run if `VITE_BRIDGE_TOKEN` or `VITE_BRIDGE_AUTOCONNECT` is set, so neither ends up in the
+package. During development, `evenhub qr` loads the dev server instead.
 
 ## References
 

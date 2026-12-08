@@ -24,8 +24,8 @@ optional and only pre-fills developer defaults; never put production secrets in 
 - The **wire protocol is a contract**: if you change `src/protocol.ts`, mirror it in the
   bridge's `protocol.py` and note it in the PR.
 - `app.json`: the mic permission is **`g2-microphone`** (not `microphone`, which `evenhub pack`
-  rejects). The default network whitelist targets Tailscale Serve with `https://*.ts.net` and
-  `wss://*.ts.net`; exact `ws://...` hosts are local sideload-only changes.
+  rejects). The committed network whitelist is empty; `npm run pack -- <bridge URL>` fills in the exact
+  origins in a gitignored `app.local.json` (Even Hub does not accept wildcards).
 
 ## Security
 

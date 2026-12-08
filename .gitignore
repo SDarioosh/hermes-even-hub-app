@@ -7,3 +7,4 @@ dist/
 
 # local simulator debug captures
 docs/e2e/*.png
+app.local.json

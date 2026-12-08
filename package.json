@@ -14,7 +14,7 @@
     "sim:glow": "evenhub-simulator http://localhost:5173 --automation-port 9898 --glow",
     "sim:check": "node scripts/smoke-sim.mjs",
     "qr": "evenhub qr --url http://localhost:5173",
-    "pack": "npm run build && evenhub pack app.json dist -o hermes-even-hub-app.ehpk",
+    "pack": "node scripts/pack.mjs",
     "test": "vitest run",
     "test:watch": "vitest"
   },
