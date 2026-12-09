@@ -1,4 +1,5 @@
 import type { CurrentModel, HistoryItem, ModelProvider, ServerMsg, SessionItem } from "../protocol";
+import { activityLabel } from "../ui/quiet";
 
 /** `providers` and `models` are the two levels of the model picker. */
 export type Screen = "list" | "session" | "providers" | "models";
@@ -27,6 +28,10 @@ export interface AppState {
   listPage: number;
   /** Page of the model picker's model list. */
   modelsPage: number;
+  /** The bridge can hold messages until the running turn ends (hello.ok caps.queue). */
+  queueSupported: boolean;
+  /** Messages waiting to run after the current turn, in order (the bridge's list). */
+  queued: string[];
 }
 
 export interface ModelsState {
@@ -63,6 +68,8 @@ export function initialState(): AppState {
     notice: "",
     listPage: 0,
     modelsPage: 0,
+    queueSupported: false,
+    queued: [],
   };
 }
 
@@ -113,6 +120,9 @@ export function reduce(s: AppState, m: ServerMsg): AppState {
         history: resync ? { loadingFor: s.sessions.active, failedFor: null } : s.history,
         turn: m.busy ? s.turn : "idle",
         modelsSupported: Boolean(m.caps && (m.caps as Record<string, unknown>).models),
+        queueSupported: Boolean(m.caps && (m.caps as Record<string, unknown>).queue),
+        // The bridge's queue survives a reconnect; a restarted bridge has none.
+        queued: Array.isArray(m.queued) ? m.queued.filter((q) => typeof q === "string") : [],
         // A switch in flight on the old socket will never be answered on this one.
         models: s.models.switching ? { ...s.models, switching: false, requested: null } : s.models,
       };
@@ -187,6 +197,20 @@ export function reduce(s: AppState, m: ServerMsg): AppState {
       return { ...s, stream: patchTool(s.stream, m.name, m.ok) };
     case "turn.done":
       return { ...s, turn: "idle" };
+    case "queue":
+      return { ...s, queued: Array.isArray(m.items) ? m.items.filter((q) => typeof q === "string") : [] };
+    case "turn.start": {
+      // A queued message (or one sent with a mode) is running: it joins the thread now.
+      const i = s.queued.indexOf(m.text);
+      const queued = i >= 0 ? [...s.queued.slice(0, i), ...s.queued.slice(i + 1)] : s.queued;
+      return {
+        ...s,
+        queued,
+        stream: [...s.stream, { kind: "user", text: m.text }],
+        turn: "thinking",
+        scrollLine: null,
+      };
+    }
     case "transcript":
       if (s.phase !== "transcribing") return s;
       return m.text.trim()
@@ -214,7 +238,9 @@ export function barText(s: AppState): string {
     // most needs to be unmistakable at a glance. `●` is in the font.
     case "recording": return "● recording · tap to stop";
     case "transcribing": return "transcribing…";
-    case "review": return isConnected(s) ? "tap = send · swipe↓ = redo" : `${offlineText(s)} · swipe↓ = redo`;
+    case "review":
+      if (!isConnected(s)) return `${offlineText(s)} · swipe↓ = redo`;
+      return canQueue(s) ? "tap = queue · 2 taps = now · swipe↓ = redo" : "tap = send · swipe↓ = redo";
     case "idle":
     default: {
       if (s.notice) return `error: ${s.notice}`;
@@ -222,16 +248,26 @@ export function barText(s: AppState): string {
       if (!isConnected(s)) return offlineText(s);
       if (isHistoryLoading(s)) return "loading session...";
       if (isHistoryUnavailable(s)) return "chat not loaded · tap to retry";
+      const waiting = s.queued.length ? ` · ${s.queued.length} queued` : "";
       if (s.turn === "working") {
+        // What Hermes is doing in a word or two; the tool's name and arguments stay off the glasses.
         for (let i = s.stream.length - 1; i >= 0; i--) {
           const it = s.stream[i];
-          if (it.kind === "tool" && it.running) return `working… (${it.name})`;
+          if (it.kind === "tool" && it.running) return `${activityLabel(it.name)}…${waiting}`;
         }
-        return "working…";
+        return `working…${waiting}`;
       }
-      return s.turn === "thinking" ? "thinking…" : "ready";
+      return s.turn === "thinking" ? `thinking…${waiting}` : "ready";
     }
   }
+}
+
+/**
+ * A message sent now would wait behind a running turn (or behind others already waiting),
+ * so a tap queues it and a double tap sends it now. Needs a bridge that holds the queue.
+ */
+export function canQueue(s: AppState): boolean {
+  return s.queueSupported && (s.turn !== "idle" || s.queued.length > 0);
 }
 
 export function isConnected(s: AppState): boolean {

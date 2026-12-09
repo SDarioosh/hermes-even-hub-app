@@ -241,10 +241,10 @@ describe("barText", () => {
       history: { loadingFor: "s1", failedFor: null },
     })).toBe("loading session...");
   });
-  it("working names the active tool", () => {
+  it("working says what the active tool does, not its name", () => {
     const s = { ...base, phase: "idle" as const, turn: "working" as const,
       stream: [{ kind: "tool" as const, name: "terminal", running: true }] };
-    expect(barText(s)).toBe("working… (terminal)");
+    expect(barText(s)).toBe("running code…");
   });
 });
 

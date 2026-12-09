@@ -14,7 +14,7 @@ Discriminator field: `t` (string, required on every frame)
 | `sessions.list`   | _(none)_                            | Request the full session list. |
 | `sessions.switch` | `id: string`                        | Activate an existing session by ID. |
 | `sessions.new`    | `title?: string`                    | Create a new session, optionally with a title. |
-| `text`            | `text: string`                      | Send a user text message to the active session. |
+| `text`            | `text: string`, `mode?: "queue" \| "now"` | Send a user text message to the active session. With `mode` (bridge `caps.queue`) the bridge decides when it runs: `queue` waits for the running turn to end, `now` stops it and runs next (ahead of the queue). Sent while idle, either mode runs at once and the bridge answers `turn.start`. Without `mode`, Hermes's `busy_input_mode` applies. |
 | `stop`            | _(none)_                            | Interrupt the active assistant turn. |
 | `audio.start`     | _(none)_                            | Begin streaming PCM audio (see Binary Frames below). |
 | `audio.stop`      | _(none)_                            | End PCM audio stream. |
@@ -27,7 +27,7 @@ Discriminator field: `t` (string, required on every frame)
 
 | `t`          | Fields                                                          | Description |
 |--------------|-----------------------------------------------------------------|-------------|
-| `hello.ok`   | `caps: Record<string, unknown>`, `active: string \| null`, `busy?: boolean` | Handshake acknowledgement. `caps` lists server capabilities; `active` is the currently active session ID (or null); `busy` is true when a turn is still running (a reconnect mid-reply). After a reconnect inside a chat the app sends `sessions.switch` for that chat to reload what it missed. |
+| `hello.ok`   | `caps: Record<string, unknown>`, `active: string \| null`, `busy?: boolean`, `queued?: string[]` | Handshake acknowledgement. `caps.queue` means `text` accepts `mode`; `queued` is the bridge's current queue. `caps` lists server capabilities; `active` is the currently active session ID (or null); `busy` is true when a turn is still running (a reconnect mid-reply). After a reconnect inside a chat the app sends `sessions.switch` for that chat to reload what it missed. |
 | `sessions`   | `items: SessionItem[]`, `active: string \| null`                | Full session list. `active` is the currently active session ID. |
 | `active`     | `id: string`                                                    | Notifies the client which session is now active (after switch or new). |
 | `transcript` | `text: string`                                                  | A transcription chunk of user speech. |
@@ -35,7 +35,9 @@ Discriminator field: `t` (string, required on every frame)
 | `assistant.delta` | `text: string`                                             | Append-only assistant text chunk. This is the normal bridge streaming path. |
 | `tool.start` | `name: string`, `label?: string`, `emoji?: string`              | A tool invocation has started. `label` and `emoji` are optional and omitted from the frame when empty. |
 | `tool.end`   | `name: string`, `ok: boolean`                                   | A tool invocation completed. `ok=false` indicates failure. |
-| `turn.done`  | _(none)_                                                        | The assistant turn is complete; no further `assistant` or `tool.*` frames will arrive for this turn. |
+| `turn.done`  | _(none)_                                                        | The assistant turn is complete; no further `assistant` or `tool.*` frames will arrive for this turn. With messages queued, the bridge sends `turn.start` for the next one instead, and `turn.done` only when the queue is empty. |
+| `queue`      | `items: string[]`                                              | The messages waiting behind the running turn, in run order. Sent whenever it changes (including `[]` when a chat switch drops it). |
+| `turn.start` | `text: string`                                                 | A message sent with a `mode` is now running as a turn: the app adds it to the thread. |
 | `models`     | `current: {model, provider}`, `providers: {slug, name, current, models[], total}[]`, `note?: string` | Model choices, current provider first (at most 19 providers × 100 models; the app pages long model lists). Empty `providers` with `note` when Hermes had no list. |
 | `model`      | `ok: boolean`, `text: string`                                   | Result of `model.set` (Hermes's confirmation or refusal). The app then sends `models.list` to refresh the current model. |
 | `ping`       | _(none)_                                                        | Heartbeat every 20 s; keeps the 45 s idle watchdog from dropping a healthy socket. Ignored. |
