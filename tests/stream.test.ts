@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import { getTextWidth } from "@evenrealities/pretext";
 import {
   THREAD_BODY_INNER_WIDTH,
+  THREAD_PAGE_UP_LINES,
   THREAD_VIEWPORT_LINES,
   VIEWPORT_BYTE_BUDGET,
   byteLength,
@@ -104,18 +105,43 @@ describe("threadWindow", () => {
   });
 });
 
-describe("scrolling by line", () => {
+describe("scrolling", () => {
   const items = numbered(20);
   const tail = 20 - THREAD_VIEWPORT_LINES;
 
-  it("swipe up from follow starts the window one line earlier", () => {
-    expect(scrollUpLine(items, null)).toBe(tail - 1);
+  it("swipe up from follow shows the screen above, its top line now at the bottom", () => {
+    expect(THREAD_PAGE_UP_LINES).toBe(THREAD_VIEWPORT_LINES - 1);
+    const up = scrollUpLine(items, null)!;
+    expect(up).toBe(tail - THREAD_PAGE_UP_LINES);
+    const shown = threadWindow(items, up).content.split("\n");
+    expect(shown[THREAD_VIEWPORT_LINES - 1]).toBe(lineOf(tail + 1));
   });
-  it("swipe up from a held window moves it one more line", () => {
-    expect(scrollUpLine(items, 5)).toBe(4);
+  it("swipe up from a held window moves it another screen", () => {
+    expect(scrollUpLine(items, 9)).toBe(9 - THREAD_PAGE_UP_LINES);
+  });
+  it("swipe up near the top stops at the first line", () => {
+    expect(scrollUpLine(items, 2)).toBe(0);
   });
   it("swipe up at the very top stays put", () => {
     expect(scrollUpLine(items, 0)).toBe(0);
+  });
+  it("a screen opens on a full line, not the second half of a wrapped one", () => {
+    // 12 sentences that each wrap onto 2 lines: 24 lines, starts on even lines.
+    const wrapped: StreamItem[] = [{ kind: "user", text: Array.from({ length: 12 }, (_, i) =>
+      `Q${i + 1} point: the pipeline runs lint, unit tests and a canary before it promotes.`).join("\n") }];
+    const lines = threadWindow(wrapped, 0).content.split("\n");
+    expect(lines[1]).toBe("promotes."); // really wraps
+    const from = 15; // second half of sentence 8; a screen up lands on line 9, also a second half
+    const up = scrollUpLine(wrapped, from)!;
+    expect(up).toBe(10);
+    expect(threadWindow(wrapped, up).content.split("\n")[0]).toMatch(/^Q6 point/);
+  });
+  it("a long chat is climbed a screen per swipe, not a line", () => {
+    const long = numbered(60);
+    let at: number | null = null;
+    let swipes = 0;
+    while (at !== 0) { at = scrollUpLine(long, at); swipes++; }
+    expect(swipes).toBe(Math.ceil((60 - THREAD_VIEWPORT_LINES) / THREAD_PAGE_UP_LINES));
   });
   it("swipe up on a thread that fits stays in follow mode", () => {
     expect(scrollUpLine(numbered(3), null)).toBeNull();

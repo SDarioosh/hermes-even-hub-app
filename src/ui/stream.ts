@@ -15,8 +15,15 @@ export const THREAD_BODY = {
 export const THREAD_BODY_INNER_WIDTH = THREAD_BODY.width - 2 * THREAD_BODY.padding;
 export const THREAD_BODY_INNER_HEIGHT = THREAD_BODY.height - 2 * THREAD_BODY.padding;
 export const THREAD_VIEWPORT_LINES = Math.floor(THREAD_BODY_INNER_HEIGHT / THREAD_BODY.lineHeight);
-/** Lines an app-driven swipe moves; matches the firmware's own one line per swipe. */
+/** Lines a swipe down past the held window moves; matches the firmware's own one line per swipe. */
 export const THREAD_SCROLL_STEP_LINES = 1;
+/**
+ * Lines a swipe up past the window's top moves: a whole screen, keeping one line of
+ * overlap. The firmware can't scroll up into text it doesn't hold, and every redraw
+ * opens the new window at its top, so moving one line per swipe meant one full redraw
+ * per line. A screen per swipe shows the screen above, which then reads down natively.
+ */
+export const THREAD_PAGE_UP_LINES = THREAD_VIEWPORT_LINES - 1;
 
 /** How a message waiting behind the running turn is marked in the thread. */
 export const QUEUED_MARK = "(queued) ";
@@ -43,6 +50,11 @@ export function wrapTextLines(text: string, maxWidth = THREAD_BODY_INNER_WIDTH):
   return lines.length ? lines : [""];
 }
 
+/** Per wrapped line of the thread: does it begin a line of text (not continue a wrapped one)? */
+function lineStarts(items: StreamItem[]): boolean[] {
+  return streamToText(items).split("\n").flatMap((line) => wrapExplicitLine(line, THREAD_BODY_INNER_WIDTH).map((_, i) => i === 0));
+}
+
 /**
  * Scrolling is half native, half ours, because of how the firmware behaves
  * (seen in the simulator):
@@ -59,7 +71,7 @@ export function wrapTextLines(text: string, maxWidth = THREAD_BODY_INNER_WIDTH):
  * natively, so a long answer reads top to bottom instead of ending-first.
  * Reading history shows a window that STARTS at `scrollLine` and runs down as
  * far as the byte budget allows: the firmware scrolls it downward natively, and
- * each swipe up past its top edge starts the window one line earlier.
+ * each swipe up past its top edge starts the window a screen earlier.
  */
 export interface ThreadWindow {
   /** First wrapped line shown; the firmware draws the window from here. */
@@ -121,11 +133,18 @@ export function threadWindow(items: StreamItem[], scrollLine: number | null): Th
   return { startLine, endLine: startLine + count, totalLines: total, content };
 }
 
-/** Swipe up hit the top edge: start one step earlier, or null if already at the top. */
+/**
+ * Swipe up hit the top edge: show the screen above (one line of overlap), or stay put
+ * when already at the first line. A screen that would open on the second half of a
+ * wrapped sentence opens on the next full line instead, keeping the overlap.
+ */
 export function scrollUpLine(items: StreamItem[], scrollLine: number | null): number | null {
   const w = threadWindow(items, scrollLine);
   if (w.startLine === 0) return scrollLine;
-  return Math.max(0, w.startLine - THREAD_SCROLL_STEP_LINES);
+  const target = Math.max(0, w.startLine - THREAD_PAGE_UP_LINES);
+  const starts = lineStarts(items);
+  for (let line = target; line < w.startLine; line++) if (starts[line]) return line;
+  return target; // one wrapped line runs the whole screen: keep the full step
 }
 
 /**

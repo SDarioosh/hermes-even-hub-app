@@ -170,12 +170,13 @@ turn stops and your message goes next, ahead of anything queued. The bridge hold
 (`hello.ok` → `caps.queue`), so it survives a reconnect; opening another chat drops it. With an
 older bridge a tap sends as before and Hermes's `busy_input_mode` decides.
 
-Chat history scrolls a line at a time. The body follows the newest text, and a reply longer
-than the screen is shown **from its first line**: the glasses scroll down through it themselves
-(with their scrollbar), and a swipe past the bottom of what they hold brings in the next line,
-down to the end, where it stays. Swipe up and it holds an older stretch of the chat (the bar
-adds `· history` once you are above the latest reply); each swipe past its top edge reaches
-back one more line. New reply text, or a tap to record, jumps back to following.
+The body follows the newest text, and a reply longer than the screen is shown **from its first
+line**: the glasses scroll down through it themselves (with their scrollbar), and a swipe past
+the bottom of what they hold brings in the next line, down to the end, where it stays.
+**Swipe up goes back a whole screen** (the old top line is now at the bottom, and a page never
+opens on the second half of a wrapped sentence); from there the glasses scroll down through it
+by themselves again. The bar adds `· history` once you are above the latest reply. New reply
+text, or a tap to record, jumps back to following.
 
 ## Voice Input
 
