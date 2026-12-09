@@ -1,4 +1,4 @@
-import { toPrompt, type CurrentModel, type HistoryItem, type ModelProvider, type ProjectItem, type Prompt, type ServerMsg, type SessionItem } from "../protocol";
+import { toPrompt, type CurrentModel, type HistoryItem, type ModelProvider, type ProfileItem, type ProjectItem, type Prompt, type ServerMsg, type SessionItem } from "../protocol";
 import { activityLabel, threadItems } from "../ui/quiet";
 import { tailStartLine, threadLines } from "../ui/stream";
 
@@ -6,7 +6,7 @@ import { tailStartLine, threadLines } from "../ui/stream";
  * `providers` and `models` are the two levels of the model picker. `prompt` is the card for
  * the oldest prompt Hermes is waiting on; `promptText` shows that card's whole text.
  */
-export type Screen = "list" | "session" | "providers" | "models" | "prompt" | "promptText" | "project";
+export type Screen = "list" | "session" | "providers" | "models" | "profiles" | "prompt" | "promptText" | "project";
 export type Phase = "idle" | "recording" | "transcribing" | "review";
 export type Turn = "idle" | "thinking" | "working";
 
@@ -26,6 +26,9 @@ export interface AppState {
   /** The bridge supports models.list / model.set (hello.ok caps.models). */
   modelsSupported: boolean;
   models: ModelsState;
+  /** The bridge supports profiles.list / profile.set (hello.ok caps.profiles). */
+  profilesSupported: boolean;
+  profiles: ProfilesState;
   /** A bridge error to show in the status bar until the wearer's next gesture. */
   notice: string;
   /** Page of the session list: the glasses list holds 20 rows. */
@@ -91,6 +94,18 @@ export interface ModelsState {
   failed: string;
 }
 
+export interface ProfilesState {
+  /** True once a `profiles` frame has arrived. */
+  loaded: boolean;
+  /** The profile this device's new chats start in. */
+  current: string;
+  items: ProfileItem[];
+  /** A profile.set was sent and its result has not arrived. */
+  switching: boolean;
+  /** The last switch did not take: the bridge's text for it. */
+  failed: string;
+}
+
 export function initialState(): AppState {
   return {
     screen: "list",
@@ -105,6 +120,8 @@ export function initialState(): AppState {
     scrollLine: null,
     modelsSupported: false,
     models: { loaded: false, current: null, providers: [], note: "", provider: null, switching: false, requested: null, failed: "" },
+    profilesSupported: false,
+    profiles: { loaded: false, current: "default", items: [], switching: false, failed: "" },
     notice: "",
     listPage: 0,
     modelsPage: 0,
@@ -228,6 +245,9 @@ export function reduce(s: AppState, m: ServerMsg): AppState {
         // Busy after a reconnect: say so even if this screen had lost track of the turn.
         turn: m.busy ? (s.turn === "idle" ? "working" : s.turn) : "idle",
         modelsSupported: Boolean(m.caps && (m.caps as Record<string, unknown>).models),
+        profilesSupported: Boolean(m.caps && (m.caps as Record<string, unknown>).profiles),
+        // A switch in flight on the old socket will never be answered on this one.
+        profiles: s.profiles.switching ? { ...s.profiles, switching: false } : s.profiles,
         queueSupported: Boolean(m.caps && (m.caps as Record<string, unknown>).queue),
         // The bridge's queue survives a reconnect; a restarted bridge has none.
         queued: Array.isArray(m.queued) ? m.queued.filter((q) => typeof q === "string") : [],
@@ -273,6 +293,30 @@ export function reduce(s: AppState, m: ServerMsg): AppState {
     }
     case "model":
       return { ...s, models: { ...s.models, switching: false, note: m.text, failed: m.ok ? s.models.failed : m.text } };
+    case "profiles":
+      return {
+        ...s,
+        profiles: {
+          ...s.profiles,
+          loaded: true,
+          current: typeof m.current === "string" && m.current ? m.current : "default",
+          items: Array.isArray(m.items)
+            ? m.items.filter((p): p is ProfileItem => !!p && typeof p.name === "string").map((p) => ({ name: p.name, current: Boolean(p.current) }))
+            : [],
+        },
+      };
+    case "profile":
+      return {
+        ...s,
+        // A refused switch started no chat: back to the list, whose row says it did not take.
+        screen: m.ok || s.screen !== "session" ? s.screen : "list",
+        profiles: {
+          ...s.profiles,
+          switching: false,
+          current: m.current || s.profiles.current,
+          failed: m.ok ? "" : m.text,
+        },
+      };
     case "ping":
       return s;
     case "sessions": {

@@ -2,11 +2,11 @@ import {
   canQueue, currentPrompt, dropPrompt, isAnswering, isAuthFailed, isConnected, isHistoryUnavailable,
   isReadOnly, showNextPrompt, type AppState,
 } from "../state/store";
-import { modelSet, modelsList, promptReply, sessionsNew, sessionsSwitch, stopMsg, textMsg, sessionsList } from "../protocol";
+import { modelSet, modelsList, profileSet, profilesList, promptReply, sessionsNew, sessionsSwitch, stopMsg, textMsg, sessionsList } from "../protocol";
 import { MENU } from "../ui/render";
 import { READ_ROW_ID, SPEAK_ROW_ID, SKIP_CHOICE, rowChoice } from "../ui/prompt";
 import { scrollDownLine, scrollUpLine } from "../ui/stream";
-import { MODEL_ROW_ID, MORE_ROW_ID, NEWER_ROW_ID, NEW_IN_PROJECT_ROW_ID, OFFLINE_ROW_ID, buildListView, buildProjectView, rowProject } from "../ui/views";
+import { MODEL_ROW_ID, MORE_ROW_ID, PROFILE_ROW_ID, NEWER_ROW_ID, NEW_IN_PROJECT_ROW_ID, OFFLINE_ROW_ID, buildListView, buildProjectView, rowProject } from "../ui/views";
 import { threadItems } from "../ui/quiet";
 
 export type Gesture = "click" | "doubleClick" | "scrollUp" | "scrollDown";
@@ -76,6 +76,16 @@ function dispatchPicker(s: AppState, g: Gesture, index?: number, shown?: ListSna
   if (g !== "click") return { state: s, effects: [] };
   const i = index ?? 0;
   const id = shown?.ids[i] ?? null;
+  if (s.screen === "profiles") {
+    if (i === 0) return back();
+    if (!id) return { state: s, effects: [] };
+    if (!isConnected(s)) return reconnect(s);
+    // Like a new chat: the bridge starts one in that profile and answers with it open.
+    return {
+      state: { ...enterSession(s, null), profiles: { ...s.profiles, switching: true, failed: "" } },
+      effects: [{ kind: "send", frame: profileSet(id) }],
+    };
+  }
   if (s.screen === "models" && (id === MORE_ROW_ID || id === NEWER_ROW_ID)) {
     const from = shown?.page ?? s.modelsPage;
     return { state: { ...s, modelsPage: Math.max(0, from + (id === MORE_ROW_ID ? 1 : -1)) }, effects: [] };
@@ -181,6 +191,12 @@ export function dispatchMenu(s: AppState, itemId: number): DispatchResult {
       effects: [...stopMic, { kind: "send", frame: modelsList() }],
     };
   }
+  if (itemId === MENU.profile && s.profilesSupported && !s.profiles.switching) {
+    return {
+      state: { ...calm, screen: "profiles" },
+      effects: [...stopMic, { kind: "send", frame: profilesList() }],
+    };
+  }
   return { state: s, effects: [] };
 }
 
@@ -193,7 +209,7 @@ export function dispatch(s: AppState, g: Gesture, index?: number, shown?: ListSn
   // A gesture in a chat acknowledges the last error. The list has no status bar to show one
   // in, so a notice raised there (an out-of-date bridge, on connecting) waits for the chat.
   if (s.notice && s.screen === "session") s = { ...s, notice: "" };
-  if (s.screen === "providers" || s.screen === "models") return dispatchPicker(s, g, index, shown);
+  if (s.screen === "providers" || s.screen === "models" || s.screen === "profiles") return dispatchPicker(s, g, index, shown);
   if (s.screen === "project") return dispatchProject(s, g, index, shown);
   if (s.screen === "prompt" || s.screen === "promptText") return dispatchPrompt(s, g, index, shown);
   if (s.screen === "list") {
@@ -217,6 +233,10 @@ export function dispatch(s: AppState, g: Gesture, index?: number, shown?: ListSn
       }
       const project = rowProject(id);
       if (project) return { state: { ...s, screen: "project", projectOpen: project, projectPage: 0 }, effects: [] };
+      if (id === PROFILE_ROW_ID) {
+        if (s.profiles.switching) return { state: s, effects: [] };
+        return { state: { ...s, screen: "profiles" }, effects: [{ kind: "send", frame: profilesList() }] };
+      }
       if (id === MODEL_ROW_ID) {
         if (s.models.switching) return { state: s, effects: [] };
         return {

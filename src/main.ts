@@ -12,7 +12,7 @@ import { loadingText, renderSession, buildListView, buildScreenView, isListScree
 import { renderPhoneSetup } from "./ui/phone";
 import { routeEvent, type ListSelection } from "./input/router";
 import { dispatch, dispatchMenu, type Gesture, type Effect, type DispatchResult } from "./input/dispatch";
-import { modelsList, sessionsList, sessionsSwitch } from "./protocol";
+import { modelsList, profilesList, sessionsList, sessionsSwitch } from "./protocol";
 import { serializeLatest } from "./util/coalesce";
 import { createCapture } from "./audio/capture";
 import {
@@ -215,9 +215,13 @@ async function boot(): Promise<void> {
         persistActiveSession(state.sessions.active);
         // Learn the current model for the list's "Model: …" row.
         if (state.modelsSupported) client.send(modelsList());
+        // ... and the profile for its row.
+        if (state.profilesSupported) client.send(profilesList());
       }
       // A switch finished (or was refused): ask again so the row shows what Hermes now uses.
       if (m.t === "model") client.send(modelsList());
+      // A refused profile switch started no chat: show the list again.
+      if (m.t === "profile" && !m.ok) client.send(sessionsList());
       if (m.t === "sessions") stopSessionsRetry();
       if (m.t === "active") persistActiveSession(m.id);
     },

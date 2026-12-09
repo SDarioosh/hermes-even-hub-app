@@ -18,12 +18,13 @@ export const NAMES: Record<number, string> = {
  * also be done with taps, so a host without menus loses nothing. Ids are what
  * `menuItemClickEvent.itemID` reports.
  */
-export const MENU = { stop: 1, newChat: 2, chats: 3, model: 4 } as const;
+export const MENU = { stop: 1, newChat: 2, chats: 3, model: 4, profile: 5 } as const;
 const MENU_ITEMS: [number, string][] = [
   [MENU.stop, "Stop Hermes"],
   [MENU.newChat, "New chat"],
   [MENU.chats, "All chats"],
   [MENU.model, "Change model"],
+  [MENU.profile, "Change profile"],
 ];
 
 /** The status bar is dimmer than the thread (brightness 0..4, default 4), so it reads as chrome. */

@@ -32,6 +32,12 @@ export interface ModelProvider {
   total: number;
 }
 
+/** One Hermes profile (agent) the glasses can use (bridge caps.profiles). */
+export interface ProfileItem {
+  name: string;
+  current: boolean;
+}
+
 export interface CurrentModel {
   model: string;
   provider: string;
@@ -74,6 +80,10 @@ export type ServerMsg =
   | { t: "turn.start"; text: string; from?: string }
   | { t: "models"; current: CurrentModel; providers: ModelProvider[]; note?: string }
   | { t: "model"; ok: boolean; text: string }
+  /** The profiles the gateway serves and this device's current one (bridge caps.profiles). */
+  | { t: "profiles"; current: string; items: ProfileItem[] }
+  /** Result of `profile.set`; `ok=false` means the device stayed on `current`. */
+  | { t: "profile"; ok: boolean; text: string; current: string }
   | ({ t: "prompt" } & Prompt)
   | { t: "prompt.done"; id: string }
   | { t: "ping" }
@@ -94,6 +104,8 @@ const SERVER_TYPES = new Set([
   "turn.start",
   "models",
   "model",
+  "profiles",
+  "profile",
   "prompt",
   "prompt.done",
   "ping",
@@ -137,6 +149,11 @@ export const modelsList = () => JSON.stringify({ t: "models.list" });
 
 export const modelSet = (provider: string, model: string) =>
   JSON.stringify({ t: "model.set", provider, model });
+
+export const profilesList = () => JSON.stringify({ t: "profiles.list" });
+
+/** Start a new chat in this profile; new chats stay there until another is picked. */
+export const profileSet = (name: string) => JSON.stringify({ t: "profile.set", name });
 
 export const audioStart = () => JSON.stringify({ t: "audio.start" });
 export const audioStop = () => JSON.stringify({ t: "audio.stop" });
