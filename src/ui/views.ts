@@ -250,7 +250,7 @@ function offlineBody(s: AppState): string {
 function emptyBody(s: AppState): string {
   if (!isConnected(s)) return offlineBody(s);
   if (isHistoryUnavailable(s)) return "couldn't load this chat\ntap to retry";
-  return "tap to speak";
+  return "hold to speak";
 }
 
 function threadViewportWindow(s: AppState) {

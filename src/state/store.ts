@@ -41,6 +41,8 @@ export interface AppState {
   queued: string[];
   /** When the current recording started (ms epoch); 0 when not recording. */
   recordingSince: number;
+  /** The recording was started by holding the side (so releasing stops it), not by a tap. */
+  held: boolean;
   /** When the transcript under review appeared (ms epoch). */
   reviewSince: number;
   /** The wearer was told this bridge is out of date (once per launch). */
@@ -68,6 +70,10 @@ export const STALE_BRIDGE_NOTICE = "bridge out of date, restart Hermes";
 
 /** A recording stops itself (and is transcribed) at this length, so the mic is never left on. */
 export const MAX_RECORDING_MS = 120_000;
+/** A hold shorter than this is a slip of the finger, not a message: it is dropped. */
+export const MIN_HOLD_MS = 400;
+/** A transcript under review is sent by itself after this long, unless discarded or sent sooner. */
+export const AUTO_SEND_MS = 5_000;
 /** From this long before the limit, the bar says when the recording will stop. */
 const RECORDING_WARN_MS = 15_000;
 
@@ -128,6 +134,7 @@ export function initialState(): AppState {
     queueSupported: false,
     queued: [],
     recordingSince: 0,
+    held: false,
     reviewSince: 0,
     staleBridgeWarned: false,
     promptsSupported: false,
@@ -430,27 +437,42 @@ export function connectionLost(s: AppState): AppState {
   return { ...s, phase: "idle", notice: "connection lost, tap to try again" };
 }
 
+/**
+ * Whether the transcript under review goes out by itself. Not offline (nowhere to send it),
+ * and not when sending would interrupt a running turn (a bridge without the queue): that
+ * needs the wearer's own tap.
+ */
+export function autoSendEligible(s: AppState): boolean {
+  if (s.phase !== "review" || !s.pending || !isConnected(s)) return false;
+  return s.turn === "idle" || isAnswering(s) || canQueue(s);
+}
+
 export function barText(s: AppState, now = Date.now()): string {
   switch (s.phase) {
     // NOT an emoji. The firmware font has none and drops them SILENTLY, so this
     // rendered as a stray leading space and a bare word — on the one state that
     // most needs to be unmistakable at a glance. `●` is in the font.
     case "recording": {
-      if (!s.recordingSince) return "● recording · tap to stop";
+      const stop = s.held ? "release to stop" : "tap to stop";
+      if (!s.recordingSince) return `● recording · ${stop}`;
       const elapsed = now - s.recordingSince;
       const time = clock(Math.min(elapsed, MAX_RECORDING_MS));
       return elapsed >= MAX_RECORDING_MS - RECORDING_WARN_MS
-        ? `● ${time} · stops at ${clock(MAX_RECORDING_MS)} · tap to stop`
-        : `● ${time} recording · tap to stop`;
+        ? `● ${time} · stops at ${clock(MAX_RECORDING_MS)} · ${stop}`
+        : `● ${time} recording · ${stop}`;
     }
     case "transcribing": return "transcribing…";
-    case "review":
+    case "review": {
       if (!isConnected(s)) return `${offlineText(s)} · swipe↓ = discard`;
-      if (isAnswering(s)) return "tap = answer · swipe↓ = discard";
-      if (canQueue(s)) return "tap = queue · 2 taps = now · swipe↓ = discard";
+      // Sent by itself after AUTO_SEND_MS; the bar counts down, and a tap sends at once.
+      const left = autoSendEligible(s) && s.reviewSince
+        ? Math.max(0, Math.ceil((s.reviewSince + AUTO_SEND_MS - now) / 1000)) : null;
+      if (isAnswering(s)) return left === null ? "tap = answer · swipe↓ = discard" : `answering in ${left}s · tap = now · swipe↓ = discard`;
+      if (canQueue(s)) return left === null ? "tap = queue · 2 taps = now · swipe↓ = discard" : `queue in ${left}s · tap = now · 2 taps = skip line · swipe↓ = discard`;
       // Hermes is answering and this bridge can't hold the message: sending interrupts.
       if (s.turn !== "idle") return "can't queue · tap = send now · swipe↓ = discard";
-      return "tap = send · swipe↓ = discard";
+      return left === null ? "tap = send · swipe↓ = discard" : `sending in ${left}s · tap = now · swipe↓ = discard`;
+    }
     case "idle":
     default: {
       if (s.notice) return `error: ${s.notice}`;

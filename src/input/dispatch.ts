@@ -1,6 +1,6 @@
 import {
   canQueue, currentPrompt, dropPrompt, isAnswering, isAuthFailed, isConnected, isHistoryUnavailable,
-  isReadOnly, showNextPrompt, type AppState,
+  isReadOnly, MIN_HOLD_MS, showNextPrompt, type AppState,
 } from "../state/store";
 import { modelSet, modelsList, profileSet, profilesList, promptReply, sessionsNew, sessionsSwitch, stopMsg, textMsg, sessionsList } from "../protocol";
 import { MENU } from "../ui/render";
@@ -9,7 +9,7 @@ import { scrollDownLine, scrollUpLine } from "../ui/stream";
 import { MODEL_ROW_ID, MORE_ROW_ID, PROFILE_ROW_ID, NEWER_ROW_ID, NEW_IN_PROJECT_ROW_ID, OFFLINE_ROW_ID, buildListView, buildProjectView, rowProject } from "../ui/views";
 import { threadItems } from "../ui/quiet";
 
-export type Gesture = "click" | "doubleClick" | "scrollUp" | "scrollDown";
+export type Gesture = "click" | "doubleClick" | "scrollUp" | "scrollDown" | "longPress" | "longRelease";
 
 export type Effect =
   | { kind: "send"; frame: string }
@@ -147,7 +147,7 @@ function dispatchPrompt(s: AppState, g: Gesture, index?: number, shown?: ListSna
   if (id === SPEAK_ROW_ID) {
     if (!isConnected(s)) return reconnect(s);
     return {
-      state: { ...s, screen: "session", phase: "recording", answering: p.id, scrollLine: null, recordingSince: Date.now() },
+      state: { ...s, screen: "session", phase: "recording", held: false, answering: p.id, scrollLine: null, recordingSince: Date.now() },
       effects: [{ kind: "startMic" }],
     };
   }
@@ -267,8 +267,11 @@ export function dispatch(s: AppState, g: Gesture, index?: number, shown?: ListSn
     if (g === "click" && s.prompts.length) return { state: { ...showNextPrompt(s), answering: null }, effects: [] };
     // A read-only chat: nothing to record into (the bar says so).
     if (g === "click" && isReadOnly(s)) return { state: s, effects: [] };
-    if (g === "click") {
-      return { state: { ...s, phase: "recording", scrollLine: null, recordingSince: Date.now() }, effects: [{ kind: "startMic" }] };
+    // Holding the side records; letting go stops (see the recording phase). A tap no longer starts one.
+    if (g === "longPress") {
+      if (isHistoryUnavailable(s) || s.prompts.length || isReadOnly(s)) return { state: s, effects: [] };
+      if (!isConnected(s)) return reconnect(s);
+      return { state: { ...s, phase: "recording", held: true, scrollLine: null, recordingSince: Date.now() }, effects: [{ kind: "startMic" }] };
     }
     if (g === "doubleClick") return { state: { ...s, screen: "list", phase: "idle", pending: null }, effects: [{ kind: "send", frame: sessionsList() }] };
     // The firmware scrolls the body itself and only reports a swipe at the top or
@@ -284,6 +287,16 @@ export function dispatch(s: AppState, g: Gesture, index?: number, shown?: ListSn
     return { state: s, effects: [] };
   }
   if (s.phase === "recording") {
+    if (s.held) {
+      // Let go: transcribe it, unless it was too short to be a message.
+      if (g === "longRelease") {
+        return Date.now() - s.recordingSince < MIN_HOLD_MS
+          ? { state: { ...s, phase: "idle" }, effects: [{ kind: "stopMic" }] }
+          : { state: { ...s, phase: "transcribing" }, effects: [{ kind: "stopMic" }] };
+      }
+      // A stray tap must not end a recording the wearer is still holding.
+      if (g === "click") return { state: s, effects: [] };
+    }
     if (g === "click") return { state: { ...s, phase: "transcribing" }, effects: [{ kind: "stopMic" }] };
     if (g === "doubleClick") return { state: { ...s, phase: "idle" }, effects: [{ kind: "stopMic" }] };
     return { state: s, effects: [] };

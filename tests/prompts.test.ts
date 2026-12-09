@@ -165,7 +165,7 @@ describe("prompts: answering", () => {
     expect(r.state).toMatchObject({ screen: "session", phase: "recording", answering: "q1" });
     s = dispatch(r.state, "click").state;                       // stop recording
     s = reduce(s, { t: "transcript", text: "Production, then staging" });
-    expect(barText(s)).toBe("tap = answer · swipe↓ = discard");
+    expect(barText(s, s.reviewSince)).toBe("answering in 5s · tap = now · swipe↓ = discard");
     s = { ...s, reviewSince: 0 };
     r = dispatch(s, "click");
     expect(r.effects).toEqual([{ kind: "send", frame: promptReply("q1", { text: "Production, then staging" }) }]);
