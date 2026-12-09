@@ -136,7 +136,7 @@ describe("renderSession", () => {
       sessions: { items: [{ id: "a", title: "A", updated: 0 }], active: "a" }, pending: { transcript: "add dark mode" } };
     await renderSession(bridge, s);
     expect(calls[2]).toBe("> add dark mode");
-    expect(calls[3]).toBe("tap = send · swipe↓ = redo");
+    expect(calls[3]).toBe("tap = send · swipe↓ = discard");
   });
   it("keeps the thread visible behind a pending transcript", async () => {
     const calls: Record<number, string> = {};

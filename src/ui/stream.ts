@@ -152,16 +152,19 @@ export function scrollUpLine(items: StreamItem[], scrollLine: number | null): nu
  * at its last screenful. Continue one step past that; reaching the newest
  * screenful resumes follow mode (null).
  */
-export function scrollDownLine(items: StreamItem[], scrollLine: number | null): number | null {
+export function scrollDownLine(items: StreamItem[], scrollLine: number | null, shownEnd?: number): number | null {
   const w = threadWindow(items, scrollLine);
+  // The glasses may hold fewer lines than the window has now (reply text that arrived
+  // below the screen isn't drawn): the wearer is at the bottom of what they hold.
+  const end = shownEnd !== undefined && shownEnd > w.startLine ? Math.min(shownEnd, w.endLine) : w.endLine;
   const tail = tailStartLine(w.totalLines);
-  const visibleTop = Math.max(w.startLine, w.endLine - THREAD_VIEWPORT_LINES);
+  const visibleTop = Math.max(w.startLine, end - THREAD_VIEWPORT_LINES);
   const next = visibleTop + THREAD_SCROLL_STEP_LINES;
   if (next < tail) return next;
   // At the newest lines. Follow again when following shows the last screenful; when
   // it would jump back up to the reply's first line, hold the last screenful instead.
   if (followStartLine(items, w.totalLines) >= tail) return null;
-  if (scrollLine === null && w.endLine >= w.totalLines) return null; // the reply window already reaches the end
+  if (scrollLine === null && end >= w.totalLines) return null; // the reply window already reaches the end
   return tail;
 }
 

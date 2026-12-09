@@ -16,12 +16,28 @@ export type Effect =
 
 export interface DispatchResult { state: AppState; effects: Effect[]; }
 
-const enterSession = (s: AppState, active: string | null): AppState => ({
-  ...s, screen: "session", phase: "idle", stream: [], pending: null, turn: "idle",
-  scrollLine: null, queued: [], // the bridge drops a chat's queue when another chat opens
-  history: { loadingFor: active, failedFor: null },
-  sessions: { ...s.sessions, active },
-});
+/**
+ * Open a chat. Re-opening the chat that was already open (back from the list) keeps its
+ * running turn and queue: Hermes is still answering it, and a tap must still queue rather
+ * than interrupt. Another chat starts idle; the bridge drops the old chat's queue.
+ */
+const enterSession = (s: AppState, active: string | null): AppState => {
+  const same = active !== null && active === s.sessions.active;
+  return {
+    ...s, screen: "session", phase: "idle", stream: [], pending: null,
+    turn: same ? s.turn : "idle",
+    scrollLine: null, queued: same ? s.queued : [],
+    history: { loadingFor: active, failedFor: null },
+    sessions: { ...s.sessions, active },
+  };
+};
+
+/**
+ * Taps that land this soon after a transcript appears are ignored. A double tap cancels a
+ * recording or a transcription but sends at review, so one aimed at "cancel" that lands
+ * just after the transcript arrived would send it; so would the second of two impatient taps.
+ */
+export const REVIEW_GRACE_MS = 700;
 
 /**
  * The session ids of the rows currently DISPLAYED, captured at render time.
@@ -72,7 +88,12 @@ function dispatchPicker(s: AppState, g: Gesture, index?: number, shown?: ListSna
   };
 }
 
-export function dispatch(s: AppState, g: Gesture, index?: number, shown?: ListSnapshot): DispatchResult {
+/**
+ * `bodyEnd`: one past the last wrapped line the thread body on the glasses actually holds.
+ * The body isn't redrawn for reply text below the screen, so it can hold fewer lines than
+ * the thread has; a swipe past its bottom continues from what the wearer actually saw.
+ */
+export function dispatch(s: AppState, g: Gesture, index?: number, shown?: ListSnapshot, bodyEnd?: number): DispatchResult {
   if (s.notice) s = { ...s, notice: "" }; // a gesture acknowledges the last error
   if (s.screen === "providers" || s.screen === "models") return dispatchPicker(s, g, index, shown);
   if (s.screen === "list") {
@@ -131,7 +152,7 @@ export function dispatch(s: AppState, g: Gesture, index?: number, shown?: ListSn
       return prev === s.scrollLine ? { state: s, effects: [] } : { state: { ...s, scrollLine: prev }, effects: [] };
     }
     if (g === "scrollDown") {
-      const next = scrollDownLine(threadItems(s), s.scrollLine);
+      const next = scrollDownLine(threadItems(s), s.scrollLine, bodyEnd);
       return next === s.scrollLine ? { state: s, effects: [] } : { state: { ...s, scrollLine: next }, effects: [] };
     }
     return { state: s, effects: [] };
@@ -148,6 +169,7 @@ export function dispatch(s: AppState, g: Gesture, index?: number, shown?: ListSn
   if (s.phase === "review") {
     // Tap sends; so does a double tap, which while Hermes is busy means "send now".
     const send = g === "click" || g === "doubleClick";
+    if (send && Date.now() - s.reviewSince < REVIEW_GRACE_MS) return { state: s, effects: [] };
     // Sending while offline would drop the message and leave "thinking…" forever.
     if (send && s.pending && !isConnected(s)) return reconnect(s);
     if (send && s.pending && canQueue(s)) {

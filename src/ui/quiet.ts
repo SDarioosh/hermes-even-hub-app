@@ -9,28 +9,40 @@ import type { StreamItem } from "../state/store";
  * segment is kept: Hermes narrates before each tool call ("let me check…"), and the
  * answer is the text after the final one. While a turn runs, its narration shows until
  * the next segment starts, so there is still something to read during a long tool call.
+ *
+ * A turn that is over but ended on a tool call never got its answer (it was stopped, as
+ * by "send now"): its narration would read like the answer, so it shows STOPPED instead.
+ * `lastTurnRunning` says the newest turn is still going, so its narration stays.
  */
-export function quietThread(items: StreamItem[]): StreamItem[] {
+export const STOPPED_TEXT = "(stopped)";
+
+export function quietThread(items: StreamItem[], lastTurnRunning = false): StreamItem[] {
   const out: StreamItem[] = [];
   let turn: StreamItem[] = [];
-  const flush = (): void => {
+  const flush = (running: boolean): void => {
     let last = -1;
-    turn.forEach((it, i) => { if (it.kind === "assistant") last = i; });
+    let lastTool = -1;
+    turn.forEach((it, i) => {
+      if (it.kind === "assistant") last = i;
+      if (it.kind === "tool") lastTool = i;
+    });
+    const stopped = !running && lastTool > last;
     turn.forEach((it, i) => {
       if (it.kind === "tool") return;
-      if (it.kind === "assistant" && i !== last) return;
+      if (it.kind === "assistant" && (i !== last || stopped)) return;
       out.push(it);
     });
+    if (stopped) out.push({ kind: "assistant", text: STOPPED_TEXT });
     turn = [];
   };
   for (const it of items) {
     if (it.kind === "user") {
-      flush();
+      flush(false);
       out.push(it);
     }
     else turn.push(it);
   }
-  flush();
+  flush(lastTurnRunning);
   return out;
 }
 
@@ -38,9 +50,10 @@ export function quietThread(items: StreamItem[]): StreamItem[] {
  * The thread as drawn (before a transcript under review): the quiet thread, then the
  * messages queued to run after the current turn. Scrolling measures this same list.
  */
-export function threadItems(s: { stream: StreamItem[]; queued: string[] }): StreamItem[] {
+export function threadItems(s: { stream: StreamItem[]; queued: string[]; turn?: string }): StreamItem[] {
+  const thread = quietThread(s.stream, s.turn !== undefined && s.turn !== "idle");
   const queued: StreamItem[] = s.queued.map((text) => ({ kind: "user", text, queued: true }));
-  return queued.length ? [...quietThread(s.stream), ...queued] : quietThread(s.stream);
+  return queued.length ? [...thread, ...queued] : thread;
 }
 
 // Tool names vary (built-ins, MCP servers' `mcp__server__tool`), so match on words in them.

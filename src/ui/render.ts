@@ -129,8 +129,42 @@ export async function showListPage(bridge: EvenAppBridge, rows: string[]): Promi
  */
 const shownText = new WeakMap<EvenAppBridge, Map<number, string>>();
 
+/** The thread window the body last showed: which wrapped lines it holds. */
+export interface ShownWindow { startLine: number; endLine: number; content: string }
+const shownWindow = new WeakMap<EvenAppBridge, ShownWindow>();
+
 function forgetShownText(bridge: EvenAppBridge): void {
   shownText.delete(bridge);
+  shownWindow.delete(bridge);
+}
+
+/** The thread window on the glasses now, or undefined when the body shows something else. */
+export function shownThreadWindow(bridge: EvenAppBridge): ShownWindow | undefined {
+  return shownWindow.get(bridge);
+}
+
+/**
+ * Show a thread window in the body, unless the glasses already show the same window with
+ * the same first screen. Then the only change is text below the screen (a long reply still
+ * arriving), and redrawing would snap the wearer's native scroll back to the top on every
+ * chunk. They reach the new text by swiping past the bottom of what they hold.
+ */
+export async function setThreadWindow(bridge: EvenAppBridge, w: ShownWindow, screenLines: number): Promise<void> {
+  const prev = shownWindow.get(bridge);
+  const head = (text: string): string[] => text.split("\n").slice(0, screenLines);
+  const scrollable = prev !== undefined && prev.content.split("\n").length > screenLines;
+  if (prev && scrollable && prev.startLine === w.startLine && w.endLine >= prev.endLine
+      && head(prev.content).join("\n") === head(w.content).join("\n")) {
+    return;
+  }
+  await setText(bridge, IDS.body, w.content);
+  shownWindow.set(bridge, { startLine: w.startLine, endLine: w.endLine, content: w.content });
+}
+
+/** The body shows something other than the thread (loading, empty, offline). */
+export async function setBodyText(bridge: EvenAppBridge, content: string): Promise<void> {
+  shownWindow.delete(bridge);
+  await setText(bridge, IDS.body, content);
 }
 
 export async function setText(bridge: EvenAppBridge, id: number, content: string): Promise<void> {
