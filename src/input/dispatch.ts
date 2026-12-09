@@ -94,7 +94,9 @@ function dispatchPicker(s: AppState, g: Gesture, index?: number, shown?: ListSna
  * the thread has; a swipe past its bottom continues from what the wearer actually saw.
  */
 export function dispatch(s: AppState, g: Gesture, index?: number, shown?: ListSnapshot, bodyEnd?: number): DispatchResult {
-  if (s.notice) s = { ...s, notice: "" }; // a gesture acknowledges the last error
+  // A gesture in a chat acknowledges the last error. The list has no status bar to show one
+  // in, so a notice raised there (an out-of-date bridge, on connecting) waits for the chat.
+  if (s.notice && s.screen === "session") s = { ...s, notice: "" };
   if (s.screen === "providers" || s.screen === "models") return dispatchPicker(s, g, index, shown);
   if (s.screen === "list") {
     if (!s.sessionsLoaded) {

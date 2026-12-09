@@ -148,7 +148,7 @@ describe("renderSession", () => {
       pending: { transcript: "add dark mode" },
     };
     await renderSession(bridge, s);
-    expect(calls[2]).toBe("> hi\nHello.\n> add dark mode");
+    expect(calls[2]).toBe("> hi\n\nHello.\n\n> add dark mode");
   });
   it("renders the held window from scrollLine", async () => {
     const calls: Record<number, string> = {};

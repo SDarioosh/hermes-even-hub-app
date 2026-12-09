@@ -29,7 +29,7 @@ describe("streamToText", () => {
       { kind: "tool", name: "grep", running: true },
     ];
     expect(streamToText(items)).toBe(
-      "> add dark mode\n/ terminal ok\nAdded it.\n/ grep",
+      "> add dark mode\n\n/ terminal ok\n\nAdded it.\n\n/ grep",
     );
   });
   it("renders tool labels when present", () => {
@@ -54,7 +54,14 @@ describe("streamToText", () => {
       { kind: "banner", text: "model: x" },
       { kind: "user", text: "hi" },
     ];
-    expect(streamToText(items)).toBe(`${RULE}\n model: x\n${RULE}\n> hi`);
+    expect(streamToText(items)).toBe(`${RULE}\n model: x\n${RULE}\n\n> hi`);
+  });
+  it("puts a blank line between a question and its answer, and between exchanges", () => {
+    const items: StreamItem[] = [
+      { kind: "user", text: "Is the deploy done?" }, { kind: "assistant", text: "Yes, at 3:12." },
+      { kind: "user", text: "Any errors?" }, { kind: "assistant", text: "None." },
+    ];
+    expect(streamToText(items)).toBe("> Is the deploy done?\n\nYes, at 3:12.\n\n> Any errors?\n\nNone.");
   });
   it("returns empty string for an empty stream", () => {
     expect(streamToText([])).toBe("");
@@ -136,6 +143,25 @@ describe("scrolling", () => {
     expect(up).toBe(10);
     expect(threadWindow(wrapped, up).content.split("\n")[0]).toMatch(/^Q6 point/);
   });
+  it("the last screenful doesn't open on a blank separator line either", () => {
+    // 7 lines from the end is the blank line before "> Q2".
+    const chat: StreamItem[] = [{ kind: "user", text: "Q1" }, { kind: "assistant", text: "A1" },
+      { kind: "user", text: "Q2" }, { kind: "assistant", text: "a\nb\nc\nd" }];
+    const w = threadWindow(chat, null);
+    expect(w.content.split("\n")[0]).toBe("> Q2");
+    expect(w.endLine).toBe(w.totalLines);
+  });
+  it("a screen never opens on a blank separator line", () => {
+    const chat: StreamItem[] = Array.from({ length: 8 }, (_, i) => [
+      { kind: "user" as const, text: `Q${i + 1}` }, { kind: "assistant" as const, text: `A${i + 1}` },
+    ]).flat();
+    const all = threadWindow(chat, 0).content.split("\n");
+    let at: number | null = null;
+    do {
+      at = scrollUpLine(chat, at);
+      expect(all[at!]).not.toBe("");
+    } while (at !== 0);
+  });
   it("a long chat is climbed a screen per swipe, not a line", () => {
     const long = numbered(60);
     let at: number | null = null;
@@ -197,18 +223,18 @@ describe("the SDK's silent byte limit", () => {
 });
 
 describe("a long reply reads from its first line", () => {
-  // "> q" (line 0), then a 40-line reply (lines 1–40).
+  // "> q" (line 0), a blank line, then a 40-line reply (lines 2–41).
   const reply = (n: number): StreamItem[] => [
     { kind: "user", text: "q" },
     { kind: "assistant", text: Array.from({ length: n }, (_, i) => `line ${i + 1}`).join("\n") },
   ];
   const items = reply(40);
-  const total = 41;
+  const total = 42;
   const tail = total - THREAD_VIEWPORT_LINES;
 
   it("following starts the window at the reply, scrollable down natively", () => {
-    expect(replyStartLine(items)).toBe(1);
-    expect(followStartLine(items)).toBe(1);
+    expect(replyStartLine(items)).toBe(2);
+    expect(followStartLine(items)).toBe(2);
     const w = threadWindow(items, null);
     const shown = w.content.split("\n");
     expect(shown[0]).toBe(lineOf(1));
@@ -217,18 +243,18 @@ describe("a long reply reads from its first line", () => {
 
   it("a reply that fits under the question just shows the last screenful", () => {
     const short: StreamItem[] = [{ kind: "user", text: "q" }, { kind: "assistant", text: "a\nb" }];
-    expect(followStartLine(short)).toBe(tailStartLine(3));
+    expect(followStartLine(short)).toBe(tailStartLine(4));
   });
 
   it("no reply yet (thinking, or a transcript under review): the last screenful", () => {
     const asked: StreamItem[] = [...items, { kind: "user", text: "next?" }];
     expect(replyStartLine(asked)).toBeNull();
-    expect(threadWindow(asked, null).startLine).toBe(tailStartLine(total + 1));
+    expect(threadWindow(asked, null).startLine).toBe(tailStartLine(total + 2));
   });
 
   it("a queued message below the reply doesn't count as asked", () => {
     const withQueued: StreamItem[] = [...items, { kind: "user", text: "later", queued: true }];
-    expect(replyStartLine(withQueued)).toBe(1);
+    expect(replyStartLine(withQueued)).toBe(2);
     expect(streamToText(withQueued).split("\n").at(-1)).toBe("> (queued) later");
   });
 
