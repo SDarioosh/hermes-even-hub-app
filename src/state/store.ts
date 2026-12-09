@@ -1,9 +1,12 @@
-import type { CurrentModel, HistoryItem, ModelProvider, ServerMsg, SessionItem } from "../protocol";
+import { toPrompt, type CurrentModel, type HistoryItem, type ModelProvider, type Prompt, type ServerMsg, type SessionItem } from "../protocol";
 import { activityLabel, threadItems } from "../ui/quiet";
 import { tailStartLine, threadLines } from "../ui/stream";
 
-/** `providers` and `models` are the two levels of the model picker. */
-export type Screen = "list" | "session" | "providers" | "models";
+/**
+ * `providers` and `models` are the two levels of the model picker. `prompt` is the card for
+ * the oldest prompt Hermes is waiting on; `promptText` shows that card's whole text.
+ */
+export type Screen = "list" | "session" | "providers" | "models" | "prompt" | "promptText";
 export type Phase = "idle" | "recording" | "transcribing" | "review";
 export type Turn = "idle" | "thinking" | "working";
 
@@ -39,6 +42,16 @@ export interface AppState {
   reviewSince: number;
   /** The wearer was told this bridge is out of date (once per launch). */
   staleBridgeWarned: boolean;
+  /** The bridge sends approvals and questions as cards (hello.ok caps.prompts). */
+  promptsSupported: boolean;
+  /** What Hermes is waiting on, oldest first; the card shows the first. */
+  prompts: Prompt[];
+  /** The prompt whose whole text the wearer has read (approve rows show only after that). */
+  promptRead: string | null;
+  /** The prompt the next recording answers ("Speak an answer"). */
+  answering: string | null;
+  /** When the prompt card appeared (ms epoch): taps right after it are ignored. */
+  promptSince: number;
 }
 
 /** Shown once on connecting to a bridge that predates the queue (Hermes not restarted). */
@@ -94,7 +107,51 @@ export function initialState(): AppState {
     recordingSince: 0,
     reviewSince: 0,
     staleBridgeWarned: false,
+    promptsSupported: false,
+    prompts: [],
+    promptRead: null,
+    answering: null,
+    promptSince: 0,
   };
+}
+
+/** The prompt the card shows: the oldest one Hermes is waiting on. */
+export function currentPrompt(s: AppState): Prompt | null {
+  return s.prompts[0] ?? null;
+}
+
+/** Whether the screen is one of the prompt card's two pages. */
+export function isPromptScreen(s: AppState): boolean {
+  return s.screen === "prompt" || s.screen === "promptText";
+}
+
+/** Open the card for the oldest prompt (fresh tap grace), or go back to the chat when none is left. */
+export function showNextPrompt(s: AppState, now = Date.now()): AppState {
+  return s.prompts.length
+    ? { ...s, screen: "prompt", promptSince: now }
+    : { ...s, screen: "session" };
+}
+
+/**
+ * Bring a new prompt up only when it interrupts nothing: in an open chat with no recording or
+ * transcript in hand. Otherwise the status bar says Hermes is waiting, and a tap opens it.
+ */
+function openPromptIfIdle(s: AppState): AppState {
+  if (s.screen !== "session" || s.phase !== "idle" || !s.prompts.length) return s;
+  return showNextPrompt(s);
+}
+
+/** Drop a prompt that ended; a card showing it moves on to the next or back to the chat. */
+export function dropPrompt(s: AppState, id: string): AppState {
+  if (!s.prompts.some((p) => p.id === id)) return s;
+  const showing = isPromptScreen(s) && currentPrompt(s)?.id === id;
+  const next: AppState = {
+    ...s,
+    prompts: s.prompts.filter((p) => p.id !== id),
+    promptRead: s.promptRead === id ? null : s.promptRead,
+    answering: s.answering === id ? null : s.answering,
+  };
+  return showing ? showNextPrompt(next) : next;
 }
 
 /** A turn ended (or another began): no tool of it is still running, even one an interrupt cut off. */
@@ -173,8 +230,18 @@ export function reduce(s: AppState, m: ServerMsg): AppState {
         // Once per launch: a reconnect to the same bridge needn't repeat it.
         notice: m.caps && (m.caps as Record<string, unknown>).queue || s.staleBridgeWarned ? s.notice : STALE_BRIDGE_NOTICE,
         staleBridgeWarned: s.staleBridgeWarned || !(m.caps && (m.caps as Record<string, unknown>).queue),
+        ...helloPrompts(s, m),
       };
     }
+    case "prompt": {
+      const p = toPrompt(m);
+      if (!p || !s.promptsSupported) return s;
+      const i = s.prompts.findIndex((x) => x.id === p.id);
+      const prompts = i >= 0 ? s.prompts.map((x, j) => (j === i ? p : x)) : [...s.prompts, p];
+      return openPromptIfIdle({ ...s, prompts });
+    }
+    case "prompt.done":
+      return dropPrompt(s, m.id);
     case "models": {
       const current = m.current.model ? m.current : s.models.current;
       const req = s.models.requested;
@@ -269,6 +336,22 @@ export function reduce(s: AppState, m: ServerMsg): AppState {
   }
 }
 
+/** The prompts a (re)connect reports: the bridge's list replaces ours. */
+function helloPrompts(s: AppState, m: Extract<ServerMsg, { t: "hello.ok" }>): Partial<AppState> {
+  const promptsSupported = Boolean(m.caps && (m.caps as Record<string, unknown>).prompts);
+  const prompts = promptsSupported && Array.isArray(m.prompts)
+    ? m.prompts.map(toPrompt).filter((p): p is Prompt => p !== null)
+    : [];
+  const ids = new Set(prompts.map((p) => p.id));
+  const keep = (id: string | null) => (id && ids.has(id) ? id : null);
+  const showingGone = isPromptScreen(s) && !ids.has(currentPrompt(s)?.id ?? "");
+  return {
+    promptsSupported, prompts,
+    promptRead: keep(s.promptRead), answering: keep(s.answering),
+    ...(showingGone ? { screen: prompts.length ? "prompt" : "session", promptSince: Date.now() } : {}),
+  };
+}
+
 /**
  * The connection dropped. A recording's audio.start went to the old socket and a
  * transcription's result will never arrive, so neither can finish: end them and say why.
@@ -295,6 +378,7 @@ export function barText(s: AppState, now = Date.now()): string {
     case "transcribing": return "transcribing…";
     case "review":
       if (!isConnected(s)) return `${offlineText(s)} · swipe↓ = discard`;
+      if (isAnswering(s)) return "tap = answer · swipe↓ = discard";
       if (canQueue(s)) return "tap = queue · 2 taps = now · swipe↓ = discard";
       // Hermes is answering and this bridge can't hold the message: sending interrupts.
       if (s.turn !== "idle") return "can't queue · tap = send now · swipe↓ = discard";
@@ -306,6 +390,7 @@ export function barText(s: AppState, now = Date.now()): string {
       if (!isConnected(s)) return offlineText(s);
       if (isHistoryLoading(s)) return "loading session...";
       if (isHistoryUnavailable(s)) return "chat not loaded · tap to retry";
+      if (s.prompts.length) return PROMPT_WAITING_TEXT;
       const waiting = s.queued.length ? ` · ${s.queued.length} queued` : "";
       if (s.turn === "idle") return "ready";
       // What Hermes is doing in a word or two, from this turn's items only (an earlier turn's
@@ -327,6 +412,14 @@ export function barText(s: AppState, now = Date.now()): string {
  */
 export function canQueue(s: AppState): boolean {
   return s.queueSupported && (s.turn !== "idle" || s.queued.length > 0);
+}
+
+/** The status bar while a prompt waits behind the chat (a tap opens it). */
+export const PROMPT_WAITING_TEXT = "Hermes needs your answer · tap to see";
+
+/** The transcript in hand answers a prompt that is still waiting. */
+export function isAnswering(s: AppState): boolean {
+  return s.answering !== null && s.prompts.some((p) => p.id === s.answering);
 }
 
 export function isConnected(s: AppState): boolean {

@@ -8,6 +8,8 @@ export interface InputActions {
   onScrollDown: () => void;
   onForegroundEnter?: () => void;
   onForegroundExit?: () => void;
+  /** An item of the page's contextual menu was chosen (its `itemID`). */
+  onMenu?: (itemId: number) => void;
 }
 
 export interface ListSelection {
@@ -16,6 +18,11 @@ export interface ListSelection {
 }
 
 export function routeEvent(e: EvenHubEvent, a: InputActions): void {
+  const menu = (e as { menuItemClickEvent?: { itemID?: number } }).menuItemClickEvent;
+  if (menu) {
+    if (typeof menu.itemID === "number" && menu.itemID > 0) a.onMenu?.(menu.itemID);
+    return;
+  }
   // Pick whichever event object the host populated (these are mutually exclusive
   // per EvenHubEventType). CLICK_EVENT is enum ordinal 0, which the host omits
   // from JSON (proto3 drops zero-valued scalars) and the SDK does NOT default —

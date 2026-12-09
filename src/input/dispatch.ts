@@ -1,5 +1,10 @@
-import { canQueue, isAuthFailed, isConnected, isHistoryUnavailable, type AppState } from "../state/store";
-import { modelSet, modelsList, sessionsNew, sessionsSwitch, textMsg, sessionsList } from "../protocol";
+import {
+  canQueue, currentPrompt, dropPrompt, isAnswering, isAuthFailed, isConnected, isHistoryUnavailable,
+  showNextPrompt, type AppState,
+} from "../state/store";
+import { modelSet, modelsList, promptReply, sessionsNew, sessionsSwitch, stopMsg, textMsg, sessionsList } from "../protocol";
+import { MENU } from "../ui/render";
+import { READ_ROW_ID, SPEAK_ROW_ID, SKIP_CHOICE, rowChoice } from "../ui/prompt";
 import { scrollDownLine, scrollUpLine } from "../ui/stream";
 import { MODEL_ROW_ID, MORE_ROW_ID, NEWER_ROW_ID, OFFLINE_ROW_ID, buildListView } from "../ui/views";
 import { threadItems } from "../ui/quiet";
@@ -38,6 +43,9 @@ const enterSession = (s: AppState, active: string | null): AppState => {
  * just after the transcript arrived would send it; so would the second of two impatient taps.
  */
 export const REVIEW_GRACE_MS = 700;
+
+/** Taps this soon after a prompt card appears are ignored: one aimed at the chat would answer it. */
+export const PROMPT_GRACE_MS = 700;
 
 /**
  * The session ids of the rows currently DISPLAYED, captured at render time.
@@ -89,6 +97,74 @@ function dispatchPicker(s: AppState, g: Gesture, index?: number, shown?: ListSna
 }
 
 /**
+ * The prompt card. A tap answers with the selected row (or opens the whole text, or starts a
+ * spoken answer); a double tap goes back to the chat and leaves the prompt waiting.
+ */
+function dispatchPrompt(s: AppState, g: Gesture, index?: number, shown?: ListSnapshot): DispatchResult {
+  const p = currentPrompt(s);
+  if (!p) return { state: { ...s, screen: "session" }, effects: [] };
+  if (s.screen === "promptText") {
+    // The whole text scrolls natively; a tap or double tap goes back to the answers.
+    if (g === "click" || g === "doubleClick") {
+      return { state: { ...s, screen: "prompt", promptRead: p.id, promptSince: Date.now() }, effects: [] };
+    }
+    return { state: s, effects: [] };
+  }
+  if (g === "doubleClick") return { state: { ...s, screen: "session" }, effects: [] };
+  if (g !== "click" || Date.now() - s.promptSince < PROMPT_GRACE_MS) return { state: s, effects: [] };
+  const id = shown?.ids[index ?? 0] ?? null;
+  if (id === READ_ROW_ID) return { state: { ...s, screen: "promptText" }, effects: [] };
+  if (id === SPEAK_ROW_ID) {
+    if (!isConnected(s)) return reconnect(s);
+    return {
+      state: { ...s, screen: "session", phase: "recording", answering: p.id, scrollLine: null, recordingSince: Date.now() },
+      effects: [{ kind: "startMic" }],
+    };
+  }
+  const choice = rowChoice(id ?? undefined);
+  if (choice === null) return { state: s, effects: [] };
+  if (!isConnected(s)) return reconnect(s);
+  // A question's answer joins the thread like anything else the wearer said; an approval doesn't.
+  const label = p.choices.find((c) => c.id === choice)?.label;
+  const said = p.kind === "clarify" && choice !== SKIP_CHOICE && label
+    ? [...s.stream, { kind: "user" as const, text: label }] : s.stream;
+  return {
+    state: showNextPrompt({ ...dropPrompt(s, p.id), stream: said, scrollLine: null }),
+    effects: [{ kind: "send", frame: promptReply(p.id, { choice }) }],
+  };
+}
+
+/**
+ * An item of the chat's contextual menu (render.ts MENU). Each does what a gesture elsewhere
+ * does, so the menu is a shortcut, never the only way.
+ */
+export function dispatchMenu(s: AppState, itemId: number): DispatchResult {
+  if (s.screen !== "session") return { state: s, effects: [] };
+  const stopMic: Effect[] = s.phase === "recording" ? [{ kind: "stopMic" }] : [];
+  const calm: AppState = { ...s, phase: "idle", pending: null, notice: "" };
+  if (itemId === MENU.stop) {
+    if (s.turn === "idle" && !s.queued.length) return { state: { ...calm, notice: "nothing to stop" }, effects: stopMic };
+    if (!isConnected(s)) return reconnect(s);
+    // The bridge drops the queue and stops the turn; turn.done follows when it has stopped.
+    return { state: { ...calm, queued: [] }, effects: [...stopMic, { kind: "send", frame: stopMsg() }] };
+  }
+  if (itemId === MENU.newChat) {
+    if (!isConnected(s)) return reconnect(s);
+    return { state: enterSession(calm, null), effects: [...stopMic, { kind: "send", frame: sessionsNew() }] };
+  }
+  if (itemId === MENU.chats) {
+    return { state: { ...calm, screen: "list" }, effects: [...stopMic, { kind: "send", frame: sessionsList() }] };
+  }
+  if (itemId === MENU.model && s.modelsSupported && !s.models.switching) {
+    return {
+      state: { ...calm, screen: "providers", models: { ...s.models, provider: null } },
+      effects: [...stopMic, { kind: "send", frame: modelsList() }],
+    };
+  }
+  return { state: s, effects: [] };
+}
+
+/**
  * `bodyEnd`: one past the last wrapped line the thread body on the glasses actually holds.
  * The body isn't redrawn for reply text below the screen, so it can hold fewer lines than
  * the thread has; a swipe past its bottom continues from what the wearer actually saw.
@@ -98,6 +174,7 @@ export function dispatch(s: AppState, g: Gesture, index?: number, shown?: ListSn
   // in, so a notice raised there (an out-of-date bridge, on connecting) waits for the chat.
   if (s.notice && s.screen === "session") s = { ...s, notice: "" };
   if (s.screen === "providers" || s.screen === "models") return dispatchPicker(s, g, index, shown);
+  if (s.screen === "prompt" || s.screen === "promptText") return dispatchPrompt(s, g, index, shown);
   if (s.screen === "list") {
     if (!s.sessionsLoaded) {
       return g === "click" && !isConnected(s) ? reconnect(s) : { state: s, effects: [] };
@@ -143,6 +220,8 @@ export function dispatch(s: AppState, g: Gesture, index?: number, shown?: ListSn
         effects: [{ kind: "send", frame: sessionsSwitch(id) }],
       };
     }
+    // Hermes is waiting on an answer: a tap shows the question rather than starting a message.
+    if (g === "click" && s.prompts.length) return { state: { ...showNextPrompt(s), answering: null }, effects: [] };
     if (g === "click") {
       return { state: { ...s, phase: "recording", scrollLine: null, recordingSince: Date.now() }, effects: [{ kind: "startMic" }] };
     }
@@ -174,6 +253,14 @@ export function dispatch(s: AppState, g: Gesture, index?: number, shown?: ListSn
     if (send && Date.now() - s.reviewSince < REVIEW_GRACE_MS) return { state: s, effects: [] };
     // Sending while offline would drop the message and leave "thinking…" forever.
     if (send && s.pending && !isConnected(s)) return reconnect(s);
+    if (send && s.pending && isAnswering(s) && s.answering) {
+      // A spoken answer to Hermes's question: the turn that asked goes on with it.
+      const text = s.pending.transcript;
+      return {
+        state: { ...dropPrompt(s, s.answering), stream: [...s.stream, { kind: "user", text }], pending: null, phase: "idle", answering: null, scrollLine: null },
+        effects: [{ kind: "send", frame: promptReply(s.answering, { text }) }],
+      };
+    }
     if (send && s.pending && canQueue(s)) {
       // Hermes is answering: a tap waits for that turn, a double tap stops it and goes next.
       // Shown as queued until the bridge says it started (turn.start).

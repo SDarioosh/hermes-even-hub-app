@@ -3,11 +3,15 @@ import "./style.css";
 import { loadBridgeDefaults } from "./config";
 import { BridgeClient } from "./net/ws-client";
 import { MAX_RECORDING_MS, connectionLost, initialState, reduce, type AppState } from "./state/store";
-import { createLoadingStartup, createSetupStartup, showListPage, showLoadingPage, showSessionPage, shownThreadWindow } from "./ui/render";
+import {
+  createLoadingStartup, createSetupStartup, showListPage, showLoadingPage, showPromptPage, showPromptTextPage,
+  showSessionPage, shownThreadWindow,
+} from "./ui/render";
+import { buildPromptView, promptFullText } from "./ui/prompt";
 import { loadingText, renderSession, buildListView, buildScreenView, isListScreen, type ListView } from "./ui/views";
 import { renderPhoneSetup } from "./ui/phone";
 import { routeEvent, type ListSelection } from "./input/router";
-import { dispatch, type Gesture, type Effect } from "./input/dispatch";
+import { dispatch, dispatchMenu, type Gesture, type Effect, type DispatchResult } from "./input/dispatch";
 import { modelsList, sessionsList, sessionsSwitch } from "./protocol";
 import { serializeLatest } from "./util/coalesce";
 import { createCapture } from "./audio/capture";
@@ -53,6 +57,14 @@ async function boot(): Promise<void> {
   let lastListScrollAt = 0;
   /** Whether the list page is the one currently built on the glasses. */
   let listRendered = false;
+  /**
+   * Which page the glasses hold now, besides the list: the chat, or a prompt card (keyed by
+   * what it shows, since a list can't update in place). Server frames can switch between
+   * them (a prompt arrives, or ends), not only gestures.
+   */
+  let builtPage = "";
+  /** The prompt card's rows as drawn: a tap resolves against them. */
+  let shownPrompt: ListView = { rows: [], ids: [] };
   let helloOk = false;
   let sessionsRetryTimer: ReturnType<typeof setInterval> | undefined;
 
@@ -67,6 +79,7 @@ async function boot(): Promise<void> {
     if (glassesView === "setup") return;
     if (isListScreen(s)) {
       if (s.screen === "list" && !s.sessionsLoaded) {
+        builtPage = "";
         await showLoadingPage(bridge, loadingText(s));
         return;
       }
@@ -87,10 +100,32 @@ async function boot(): Promise<void> {
       shownList = next;
       visibleListRows = next.rows;
       listRendered = true;
+      builtPage = "";
       await showListPage(bridge, next.rows);
       return;
     }
     listRendered = false;
+    if (s.screen === "prompt") {
+      const view = buildPromptView(s);
+      if (view && builtPage !== `prompt:${view.key}`) {
+        builtPage = `prompt:${view.key}`;
+        shownPrompt = { rows: view.rows, ids: view.ids };
+        await showPromptPage(bridge, view.text, view.rows);
+      }
+      return;
+    }
+    if (s.screen === "promptText") {
+      const text = promptFullText(s);
+      if (builtPage !== `promptText:${text}`) {
+        builtPage = `promptText:${text}`;
+        await showPromptTextPage(bridge, text);
+      }
+      return;
+    }
+    if (builtPage !== "session") {
+      builtPage = "session";
+      await showSessionPage(bridge);
+    }
     await renderSession(bridge, s);
   });
 
@@ -232,7 +267,8 @@ async function boot(): Promise<void> {
   function selectedListIndex(selection?: ListSelection): number | undefined {
     if (selection?.index !== undefined) return selection.index;
     if (selection?.name !== undefined) {
-      const index = visibleListRows.indexOf(selection.name);
+      const rows = state.screen === "prompt" ? shownPrompt.rows : visibleListRows;
+      const index = rows.indexOf(selection.name);
       return index >= 0 ? index : -1;
     }
     return undefined;
@@ -250,7 +286,20 @@ async function boot(): Promise<void> {
     // Resolve the tap against what is ON SCREEN — the list re-sorts underneath us.
     const wasSwitching = state.models.switching;
     const prevPage = pageKey(state);
-    const r = dispatch(state, g, index, shownList, shownThreadWindow(bridge)?.endLine);
+    const shown = state.screen === "prompt" ? shownPrompt : shownList;
+    const r = dispatch(state, g, index, shown, shownThreadWindow(bridge)?.endLine);
+    await applyResult(r, prevScreen, prevPage, wasSwitching);
+  }
+
+  async function applyMenu(itemId: number): Promise<void> {
+    if (glassesView === "setup") return;
+    const prevScreen = state.screen;
+    const prevPage = pageKey(state);
+    const wasSwitching = state.models.switching;
+    await applyResult(dispatchMenu(state, itemId), prevScreen, prevPage, wasSwitching);
+  }
+
+  async function applyResult(r: DispatchResult, prevScreen: AppState["screen"], prevPage: string, wasSwitching: boolean): Promise<void> {
     state = r.state;
     if (state.models.switching && !wasSwitching) armSwitchTimeout();
     for (const e of r.effects) runEffect(e);
@@ -259,6 +308,7 @@ async function boot(): Promise<void> {
       shownList = buildScreenView(state);
       visibleListRows = shownList.rows;
       listRendered = true;
+      builtPage = "";
       await showListPage(bridge, visibleListRows);
     }
     if (state.screen !== prevScreen) {
@@ -268,12 +318,15 @@ async function boot(): Promise<void> {
         shownList = buildScreenView(state);
         visibleListRows = shownList.rows;
         listRendered = true;
+        builtPage = "";
         await showListPage(bridge, visibleListRows);
       }
-      else {
+      else if (state.screen === "session" && builtPage !== "session") {
         listRendered = false;
+        builtPage = "session";
         await showSessionPage(bridge);
       }
+      // A prompt page is drawn by the render below (it rebuilds whenever its rows change).
     }
     scheduleRender(state);
   }
@@ -324,6 +377,7 @@ async function boot(): Promise<void> {
       onDoubleClick: () => { fireAndForget(applyGesture("doubleClick")); },
       onScrollUp: () => { fireAndForget(applyGesture("scrollUp")); },
       onScrollDown: () => { fireAndForget(applyGesture("scrollDown")); },
+      onMenu: (itemId) => { fireAndForget(applyMenu(itemId)); },
     });
   });
 

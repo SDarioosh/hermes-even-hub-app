@@ -111,9 +111,10 @@ States: `list → session(idle) → recording → transcribing → review → id
 | **List** | scroll sessions | open highlighted row / `＋New` / `Model:` / `More…` / `< Newer` | **exit app** (system dialog) |
 | **Model · providers** | scroll providers | open a provider's models / `< Back` | back to list |
 | **Model · models** | scroll models | **switch to that model** → list / `< Back` | back to list |
-| **Session · idle** | scroll chat history | **start recording** | back to list (a running reply carries on; reopening the chat shows it still working) |
+| **Session · idle** | scroll chat history | **start recording** (or, when Hermes is waiting on you, show its question) | back to list (a running reply carries on; reopening the chat shows it still working) |
 | **Session · recording** | — | **stop → transcribe → review** | cancel recording → idle |
 | **Session · review** | ↓ = **discard** (tap to record again) | **send** to Hermes (**queue** it while Hermes is answering) | **send now** (stops the running turn and goes next) |
+| **Approval / question card** | scroll the answers | **answer** with the highlighted row (`Read all` opens the whole text; `Speak an answer` records one) | back to the chat (the question keeps waiting) |
 
 Taps in the first 0.7 s after a transcript appears are ignored. A double tap cancels a recording
 or a transcription but sends at review, so one meant as "cancel" that lands just after the
@@ -121,6 +122,25 @@ transcript arrived would otherwise send it.
 
 The glasses list holds 20 rows, so a long session list is paged: the last row of a full page
 is `More: N older…`, and later pages start with `< Newer`.
+
+### Approvals and questions
+
+When Hermes needs an OK for a command, or asks a question (`clarify`), the chat turns into a
+card, like Even's Terminal mode: the command or question on top, the answers below. An
+approval offers the tiers Hermes allows (`Allow once`, `Allow for this chat`, `Always allow`,
+`Deny`); a question offers its options, `Speak an answer` and `Skip`. A command too long for
+the card shows `Read all` and only `Deny` until you have read it whole; one too long to show
+at all can only be denied. A card never interrupts a recording or a transcript under review:
+the bar says `Hermes needs your answer · tap to see`, and a tap opens it. Taps in the first
+0.7 s after a card appears are ignored. Needs a bridge with `caps.prompts`; with an older one
+Hermes's questions arrive as chat text, as before.
+
+### Chat menu
+
+The glasses' menu gesture opens a menu in a chat: `Stop Hermes` (stops the running turn and
+drops the queue), `New chat`, `All chats`, `Change model`. Each is a shortcut for something taps
+already do, so an Even app without menus loses nothing. The status bar is drawn dimmer than
+the chat so it reads as status, not as part of the answer.
 
 ### Choosing a model
 
@@ -168,6 +188,8 @@ what's happening now:
 | `running code…`, `browsing…`, … | a tool is active (named by what it does) |
 | `answering…` | Hermes is writing its reply |
 | `… · 2 queued` | messages waiting to run after this turn |
+| `Hermes needs your answer · tap to see` | an approval or question is waiting |
+| `tap = answer · swipe↓ = discard` | a spoken answer to Hermes's question, awaiting confirm |
 
 ### Talking while Hermes answers
 
