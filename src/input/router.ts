@@ -6,6 +6,10 @@ export interface InputActions {
   onDoubleClick: () => void;
   onScrollUp: () => void;
   onScrollDown: () => void;
+  /** The side was pressed and held. */
+  onLongPress?: () => void;
+  /** The held press was let go. */
+  onLongRelease?: () => void;
   onForegroundEnter?: () => void;
   onForegroundExit?: () => void;
   /** An item of the page's contextual menu was chosen (its `itemID`). */
@@ -40,6 +44,8 @@ export function routeEvent(e: EvenHubEvent, a: InputActions): void {
   else if (et === OsEventTypeList.DOUBLE_CLICK_EVENT) a.onDoubleClick();
   else if (et === OsEventTypeList.SCROLL_TOP_EVENT) a.onScrollUp();
   else if (et === OsEventTypeList.SCROLL_BOTTOM_EVENT) a.onScrollDown();
+  else if (et === OsEventTypeList.LONG_PRESS_EVENT) a.onLongPress?.();
+  else if (et === OsEventTypeList.LONG_PRESS_RELEASE_EVENT) a.onLongRelease?.();
   else if (et === OsEventTypeList.FOREGROUND_ENTER_EVENT) a.onForegroundEnter?.();
   else if (et === OsEventTypeList.FOREGROUND_EXIT_EVENT) a.onForegroundExit?.();
 }

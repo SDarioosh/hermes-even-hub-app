@@ -75,9 +75,10 @@ function session(phase: AppState["phase"]): AppState {
 }
 
 describe("dispatch: session idle", () => {
-  it("tap starts recording", () => {
-    const r = dispatch({ ...session("idle"), scrollLine: 3 }, "click");
+  it("holding the side starts recording", () => {
+    const r = dispatch({ ...session("idle"), scrollLine: 3 }, "longPress");
     expect(r.state.phase).toBe("recording");
+    expect(r.state.held).toBe(true);
     expect(r.state.scrollLine).toBeNull();
     expect(r.effects).toEqual([{ kind: "startMic" }]);
   });

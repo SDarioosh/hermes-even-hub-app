@@ -100,7 +100,7 @@ the glasses show `Open phone app to configure bridge.` and do not attempt a WebS
 
 The app is list-first and voice-only, mirroring Even Realities Terminal mode. It boots
 to the session list; you open or create a session, then drive it by voice:
-tap to record, tap to stop, review the transcript, tap to send.
+hold the side to record, let go to stop, review the transcript; it sends itself after 5 s (tap sends at once, swipe down discards).
 
 States: `list → session(idle) → recording → transcribing → review → idle`.
 
@@ -112,12 +112,12 @@ States: `list → session(idle) → recording → transcribing → review → id
 | **Project** | scroll its chats | open a chat / `＋ New chat in <project>` / `< Back` | back to list |
 | **Model · providers** | scroll providers | open a provider's models / `< Back` | back to list |
 | **Model · models** | scroll models | **switch to that model** → list / `< Back` | back to list |
-| **Session · idle** | scroll chat history | **start recording** (or, when Hermes is waiting on you, show its question) | back to list (a running reply carries on; reopening the chat shows it still working) |
-| **Session · recording** | — | **stop → transcribe → review** | cancel recording → idle |
-| **Session · review** | ↓ = **discard** (tap to record again) | **send** to Hermes (**queue** it while Hermes is answering) | **send now** (stops the running turn and goes next) |
+| **Session · idle** | scroll chat history | tap shows Hermes's question when it is waiting on you; **press and hold records** (a tap alone does nothing) | back to list (a running reply carries on; reopening the chat shows it still working) |
+| **Session · recording** | — | held: **let go** to stop → transcribe → review (a tap is ignored); a spoken answer to a card is still tap to stop | cancel recording → idle |
+| **Session · review** | ↓ = **discard** (tap to record again) | **send** to Hermes now (**queue** it while Hermes is answering); with no tap it **sends itself after 5 s** | **send now** (stops the running turn and goes next) |
 | **Approval / question card** | scroll the answers | **answer** with the highlighted row (`Read all` opens the whole text; `Speak an answer` records one) | back to the chat (the question keeps waiting) |
 
-Taps in the first 0.7 s after a transcript appears are ignored. A double tap cancels a recording
+A hold shorter than 0.4 s is dropped as a slip. Taps in the first 0.7 s after a transcript appears are ignored. A double tap cancels a recording
 or a transcription but sends at review, so one meant as "cancel" that lands just after the
 transcript arrived would otherwise send it.
 
@@ -191,10 +191,10 @@ what's happening now:
 | `ready · history` | scrolled up into older messages |
 | `offline · tap to reconnect` | no bridge connection; a tap reconnects now |
 | `connecting…` | a reconnect is under way |
-| `● 0:07 recording · tap to stop` | mic on, with how long; it stops by itself at 2:00 (and is transcribed), saying so for the last 15 s |
+| `● 0:07 recording · release to stop` | mic on, with how long; it stops by itself at 2:00 (and is transcribed), saying so for the last 15 s |
 | `transcribing…` | Whisper running on the Mac |
-| `tap = send · swipe↓ = discard` | transcript shown, awaiting confirm |
-| `tap = queue · 2 taps = now · swipe↓ = discard` | transcript shown while Hermes is still answering |
+| `sending in 4s · tap = now · swipe↓ = discard` | transcript shown; counts down and sends itself (no countdown, and no auto-send, when offline or when sending would interrupt a running turn: `tap = send · swipe↓ = discard`) |
+| `queue in 4s · tap = now · 2 taps = skip line · swipe↓ = discard` | transcript shown while Hermes is still answering; auto-sends as a queued message |
 | `thinking…` | turn sent, before first token |
 | `running code…`, `browsing…`, … | a tool is active (named by what it does) |
 | `answering…` | Hermes is writing its reply |

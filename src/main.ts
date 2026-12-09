@@ -2,7 +2,7 @@ import { waitForEvenAppBridge, OsEventTypeList } from "@evenrealities/even_hub_s
 import "./style.css";
 import { loadBridgeDefaults } from "./config";
 import { BridgeClient } from "./net/ws-client";
-import { MAX_RECORDING_MS, connectionLost, initialState, reduce, type AppState } from "./state/store";
+import { AUTO_SEND_MS, MAX_RECORDING_MS, autoSendEligible, connectionLost, initialState, reduce, type AppState } from "./state/store";
 import {
   createLoadingStartup, createSetupStartup, showListPage, showLoadingPage, showPromptPage, showPromptTextPage,
   showSessionPage, shownThreadWindow,
@@ -131,20 +131,27 @@ async function boot(): Promise<void> {
 
   /**
    * While recording, redraw once a second so the bar's clock runs, and stop the recording
-   * at MAX_RECORDING_MS exactly as a tap would (it is transcribed, not thrown away).
+   * at MAX_RECORDING_MS exactly as letting go (or a tap) would: it is transcribed, not thrown
+   * away. While a transcript is under review, count down to sending it by itself (AUTO_SEND_MS).
    */
-  let recordingTicker: ReturnType<typeof setInterval> | undefined;
+  let ticker: ReturnType<typeof setInterval> | undefined;
+  let tickerPhase: AppState["phase"] | undefined;
   const syncRecordingTicker = (s: AppState): void => {
-    if (s.phase === "recording" && !recordingTicker) {
-      recordingTicker = setInterval(() => {
-        if (state.phase !== "recording") return syncRecordingTicker(state);
-        if (Date.now() - state.recordingSince >= MAX_RECORDING_MS) fireAndForget(applyGesture("click"));
+    const want = s.phase === "recording" || autoSendEligible(s) ? s.phase : undefined;
+    if (want === tickerPhase) return;
+    clearInterval(ticker);
+    ticker = undefined;
+    tickerPhase = want;
+    if (!want) return;
+    ticker = setInterval(() => {
+      if (state.phase !== want || (want === "review" && !autoSendEligible(state))) return syncRecordingTicker(state);
+      if (want === "recording") {
+        if (Date.now() - state.recordingSince >= MAX_RECORDING_MS) fireAndForget(applyGesture(state.held ? "longRelease" : "click"));
         else renderQueue(state);
-      }, 1000);
-    } else if (s.phase !== "recording" && recordingTicker) {
-      clearInterval(recordingTicker);
-      recordingTicker = undefined;
-    }
+      } else if (Date.now() - state.reviewSince >= AUTO_SEND_MS) {
+        fireAndForget(applyGesture("click"));
+      } else renderQueue(state);
+    }, want === "review" ? 500 : 1000);
   };
 
   const scheduleRender = (s: AppState): void => {
@@ -353,7 +360,7 @@ async function boot(): Promise<void> {
     torn = true;
     off();
     clearTimeout(switchTimer);
-    clearInterval(recordingTicker);
+    clearInterval(ticker);
     void capture.stop();
     stopSessionsRetry();
     client.disconnect();
@@ -381,6 +388,8 @@ async function boot(): Promise<void> {
       onDoubleClick: () => { fireAndForget(applyGesture("doubleClick")); },
       onScrollUp: () => { fireAndForget(applyGesture("scrollUp")); },
       onScrollDown: () => { fireAndForget(applyGesture("scrollDown")); },
+      onLongPress: () => { fireAndForget(applyGesture("longPress")); },
+      onLongRelease: () => { fireAndForget(applyGesture("longRelease")); },
       onMenu: (itemId) => { fireAndForget(applyMenu(itemId)); },
     });
   });

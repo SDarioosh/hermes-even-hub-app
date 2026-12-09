@@ -178,9 +178,9 @@ describe("recording timer", () => {
     expect(barText(rec(t0), t0 + 125_000)).toBe("● 2:00 · stops at 2:00 · tap to stop");
     expect(getTextWidth(barText(rec(t0), t0 + 110_000))).toBeLessThanOrEqual(568);
   });
-  it("a tap that starts recording starts the clock", () => {
+  it("a hold that starts recording starts the clock", () => {
     const before = Date.now();
-    const r = dispatch({ ...online(), screen: "session", phase: "idle", sessions: { items: [], active: "s1" } }, "click");
+    const r = dispatch({ ...online(), screen: "session", phase: "idle", sessions: { items: [], active: "s1" } }, "longPress");
     expect(r.state.phase).toBe("recording");
     expect(r.state.recordingSince).toBeGreaterThanOrEqual(before);
   });
