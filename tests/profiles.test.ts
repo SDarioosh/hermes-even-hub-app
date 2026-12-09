@@ -55,12 +55,24 @@ describe("profiles: list row and picker", () => {
     expect(isListScreen(r.state)).toBe(true);
     expect(buildScreenView(r.state).rows).toEqual([BACK_ROW, "● default", "  coding"]);
   });
-  it("choosing a profile sends profile.set and opens the new chat", () => {
+  it("choosing a profile sends profile.set without a chat and stays on the list", () => {
     const s: AppState = { ...withProfiles(), screen: "profiles" };
     const r = dispatch(s, "click", 2, buildPickerView(s));
-    expect(r.effects).toEqual([{ kind: "send", frame: profileSet("coding") }]);
-    expect(r.state.screen).toBe("session");
+    expect(r.effects).toEqual([{ kind: "send", frame: profileSet("coding", false) }]);
+    expect(JSON.parse(profileSet("coding", false))).toEqual({ t: "profile.set", name: "coding", chat: false });
+    expect(r.state.screen).toBe("list");
+    expect(r.state.sessions.active).toBe(s.sessions.active);
     expect(r.state.profiles.switching).toBe(true);
+    expect(r.state.sessionsLoaded).toBe(false);
+  });
+  it("the new profile's chat list replaces the old one; nothing is opened", () => {
+    const s: AppState = { ...withProfiles(), screen: "profiles" };
+    let n = dispatch(s, "click", 2, buildPickerView(s)).state;
+    n = reduce(n, { t: "sessions", items: [{ id: "c1", title: "Refactor the parser", updated: 1 }], active: "" });
+    n = reduce(n, { t: "profile", ok: true, text: "Now on profile coding.", current: "coding" });
+    expect(n.screen).toBe("list");
+    expect(n.profiles).toMatchObject({ switching: false, current: "coding" });
+    expect(buildListView(n).ids).toContain("c1");
   });
   it("Back and double tap return to the list; a loading row does nothing", () => {
     const s: AppState = { ...withProfiles(), screen: "profiles" };
