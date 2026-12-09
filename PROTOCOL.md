@@ -21,7 +21,7 @@ Discriminator field: `t` (string, required on every frame)
 | `models.list`     | _(none)_                            | Ask for the model choices (only when `hello.ok` `caps.models` is true). |
 | `model.set`       | `provider: string`, `model: string` | Switch the glasses' chats to this model (Hermes `/model … --session`). |
 | `profiles.list`   | _(none)_                            | Ask for the Hermes profiles (only when `hello.ok` `caps.profiles` is true). |
-| `profile.set`     | `name: string`                      | Start a new chat in that profile; new chats stay there until another is picked. |
+| `profile.set`     | `name: string`, `chat?: boolean`    | Switch to that profile; new chats stay there until another is picked. With `chat: false` no chat is started: the bridge answers with that profile's `sessions`, then `profile`. Without it, a new chat starts there (older apps). |
 | `prompt.reply`    | `id: string`, `choice?: string`, `text?: string` | Answer a `prompt` card (bridge `caps.prompts`): exactly one of `choice` (a row id the card offered, or `"skip"`) or `text` (a spoken answer to a question). |
 
 ---
@@ -44,7 +44,7 @@ Discriminator field: `t` (string, required on every frame)
 | `models`     | `current: {model, provider}`, `providers: {slug, name, current, models[], total}[]`, `note?: string` | Model choices, current provider first (at most 19 providers × 100 models; the app pages long model lists). Empty `providers` with `note` when Hermes had no list. |
 | `model`      | `ok: boolean`, `text: string`                                   | Result of `model.set` (Hermes's confirmation or refusal). The app then sends `models.list` to refresh the current model. |
 | `profiles`   | `current: string`, `items: {name, current}[]`                    | The profiles the gateway serves and this device's current one. |
-| `profile`    | `ok: boolean`, `text: string`, `current: string`                 | Result of `profile.set`; `ok=false` means no chat was started and the device stayed on `current`. |
+| `profile`    | `ok: boolean`, `text: string`, `current: string`                 | Result of `profile.set`; `ok=false` means the switch did not happen and the device stayed on `current`. |
 | `prompt`     | `id`, `kind: "approval" \| "clarify"`, `title`, `text`, `choices: {id, label}[]`, `other?`, `skip?` | Hermes waits on the wearer (sent only when the app's `hello` had `caps.prompts`). An approval's `text` is the whole command then `Why: …`, its choices among `once` / `session` / `always` / `deny`; a question's `title` is the question, `other` means a spoken answer is taken. `hello.ok` `prompts` replays the ones still waiting after a reconnect. |
 | `prompt.done` | `id: string` | The prompt was answered, withdrawn or timed out, or its turn ended. |
 | `ping`       | _(none)_                                                        | Heartbeat every 20 s; keeps the 45 s idle watchdog from dropping a healthy socket. Ignored. |

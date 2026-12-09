@@ -80,10 +80,18 @@ function dispatchPicker(s: AppState, g: Gesture, index?: number, shown?: ListSna
     if (i === 0) return back();
     if (!id) return { state: s, effects: [] };
     if (!isConnected(s)) return reconnect(s);
-    // Like a new chat: the bridge starts one in that profile and answers with it open.
+    // Only the profile changes: stay on the list, which the bridge refills with that profile's
+    // chats. The wearer opens one or taps New session; no chat is started for them.
     return {
-      state: { ...enterSession(s, null), profiles: { ...s.profiles, switching: true, failed: "" } },
-      effects: [{ kind: "send", frame: profileSet(id) }],
+      state: {
+        ...toList(s),
+        sessionsLoaded: false,
+        sessions: { ...s.sessions, items: [] },
+        projects: [],
+        projectOpen: null,
+        profiles: { ...s.profiles, switching: true, failed: "" },
+      },
+      effects: [{ kind: "send", frame: profileSet(id, false) }],
     };
   }
   if (s.screen === "models" && (id === MORE_ROW_ID || id === NEWER_ROW_ID)) {

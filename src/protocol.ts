@@ -152,8 +152,13 @@ export const modelSet = (provider: string, model: string) =>
 
 export const profilesList = () => JSON.stringify({ t: "profiles.list" });
 
-/** Start a new chat in this profile; new chats stay there until another is picked. */
-export const profileSet = (name: string) => JSON.stringify({ t: "profile.set", name });
+/**
+ * Switch to this profile; new chats stay there until another is picked. `chat: false` only
+ * changes profile (the bridge answers with that profile's chat list); the default starts a
+ * new chat there, as bridges before 0.8 always do.
+ */
+export const profileSet = (name: string, chat?: boolean) =>
+  JSON.stringify(chat === false ? { t: "profile.set", name, chat } : { t: "profile.set", name });
 
 export const audioStart = () => JSON.stringify({ t: "audio.start" });
 export const audioStop = () => JSON.stringify({ t: "audio.stop" });
