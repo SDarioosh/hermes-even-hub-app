@@ -41,8 +41,17 @@ function renderItem(it: StreamItem): string {
   return it.text; // assistant
 }
 
+/**
+ * A blank line between messages, so a question and its answer (and one exchange and the
+ * next) read as separate blocks instead of one wall of text. Consecutive tool lines stay
+ * tight: they read as one list.
+ */
+function separator(prev: StreamItem, next: StreamItem): string {
+  return prev.kind === "tool" && next.kind === "tool" ? "\n" : "\n\n";
+}
+
 export function streamToText(items: StreamItem[]): string {
-  return items.map(renderItem).join("\n");
+  return items.map((it, i) => (i === 0 ? "" : separator(items[i - 1], it)) + renderItem(it)).join("");
 }
 
 export function wrapTextLines(text: string, maxWidth = THREAD_BODY_INNER_WIDTH): string[] {
@@ -50,9 +59,13 @@ export function wrapTextLines(text: string, maxWidth = THREAD_BODY_INNER_WIDTH):
   return lines.length ? lines : [""];
 }
 
-/** Per wrapped line of the thread: does it begin a line of text (not continue a wrapped one)? */
+/**
+ * Per wrapped line of the thread: does it begin a line of text? Not when it continues a
+ * wrapped one, nor when it's a blank separator (a page shouldn't open on empty space).
+ */
 function lineStarts(items: StreamItem[]): boolean[] {
-  return streamToText(items).split("\n").flatMap((line) => wrapExplicitLine(line, THREAD_BODY_INNER_WIDTH).map((_, i) => i === 0));
+  return streamToText(items).split("\n")
+    .flatMap((line) => wrapExplicitLine(line, THREAD_BODY_INNER_WIDTH).map((_, i) => i === 0 && line !== ""));
 }
 
 /**
@@ -91,9 +104,10 @@ export function tailStartLine(totalLines: number): number {
   return Math.max(0, totalLines - THREAD_VIEWPORT_LINES);
 }
 
-/** Wrapped line where `items[index]` begins (items are joined one per line). */
+/** Wrapped line where `items[index]` begins (after the blank line that separates it). */
 function lineOfItem(items: StreamItem[], index: number): number {
-  return index <= 0 ? 0 : threadLines(items.slice(0, index)).length;
+  if (index <= 0) return 0;
+  return threadLines(items.slice(0, index + 1)).length - wrapTextLines(renderItem(items[index])).length;
 }
 
 /**
@@ -126,7 +140,9 @@ export function threadWindow(items: StreamItem[], scrollLine: number | null): Th
   const tail = tailStartLine(total);
   const start = scrollLine ?? followStartLine(items, total);
   if (start >= tail) {
-    return { startLine: tail, endLine: total, totalLines: total, content: clampToBudget(lines.slice(tail)) };
+    // The last screenful, minus a leading blank separator line (wasted space at the top).
+    const from = lines[tail] === "" && tail + 1 < total ? tail + 1 : tail;
+    return { startLine: from, endLine: total, totalLines: total, content: clampToBudget(lines.slice(from)) };
   }
   const startLine = Math.max(0, start);
   const { content, count } = fillFromFront(lines.slice(startLine));

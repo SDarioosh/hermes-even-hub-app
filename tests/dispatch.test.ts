@@ -165,7 +165,7 @@ function longSession(): AppState {
 
 describe("dispatch: session idle scrolling", () => {
   it("following a long reply shows it from its first line; scrollUp reaches the question", () => {
-    expect(threadWindow(longSession().stream, null).startLine).toBe(1);
+    expect(threadWindow(longSession().stream, null).startLine).toBe(2); // "> question", blank, reply
     const r = dispatch(longSession(), "scrollUp");
     expect(r.state.scrollLine).toBe(0);
     expect(r.effects).toEqual([]);

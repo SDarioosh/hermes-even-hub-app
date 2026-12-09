@@ -145,7 +145,8 @@ the tap asks the bridge for it again rather than recording into it.
 
 ### Session screen
 
-A terminal-style stream of what you said (`>`) and what Hermes answered. Only each turn's
+A terminal-style stream of what you said (`>`) and what Hermes answered, with a blank line
+between each message so a question and its answer read as separate blocks. Only each turn's
 answer is shown: tool calls and the narration Hermes writes between them ("let me check…")
 stay off the glasses, and the bar names the activity in plain words instead (`running code…`,
 `searching the web…`). Narration stays readable while a tool runs, until the answer starts.
