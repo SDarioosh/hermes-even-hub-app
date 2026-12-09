@@ -3,7 +3,7 @@ import "./style.css";
 import { loadBridgeDefaults } from "./config";
 import { BridgeClient } from "./net/ws-client";
 import { MAX_RECORDING_MS, connectionLost, initialState, reduce, type AppState } from "./state/store";
-import { createLoadingStartup, createSetupStartup, showListPage, showLoadingPage, showSessionPage } from "./ui/render";
+import { createLoadingStartup, createSetupStartup, showListPage, showLoadingPage, showSessionPage, shownThreadWindow } from "./ui/render";
 import { loadingText, renderSession, buildListView, buildScreenView, isListScreen, type ListView } from "./ui/views";
 import { renderPhoneSetup } from "./ui/phone";
 import { routeEvent, type ListSelection } from "./input/router";
@@ -250,7 +250,7 @@ async function boot(): Promise<void> {
     // Resolve the tap against what is ON SCREEN — the list re-sorts underneath us.
     const wasSwitching = state.models.switching;
     const prevPage = pageKey(state);
-    const r = dispatch(state, g, index, shownList);
+    const r = dispatch(state, g, index, shownList, shownThreadWindow(bridge)?.endLine);
     state = r.state;
     if (state.models.switching && !wasSwitching) armSwitchTimeout();
     for (const e of r.effects) runEffect(e);

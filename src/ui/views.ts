@@ -2,9 +2,9 @@ import type { EvenAppBridge } from "@evenrealities/even_hub_sdk";
 import { getTextWidth } from "@evenrealities/pretext";
 import type { AppState, StreamItem } from "../state/store";
 import { barText, connDot, isAuthFailed, isConnected, isHistoryLoading, isHistoryUnavailable, offlineText } from "../state/store";
-import { IDS, setText, showListPage, showLoadingPage } from "./render";
+import { IDS, setBodyText, setText, setThreadWindow, showListPage, showLoadingPage } from "./render";
 import { LOADING_SESSIONS_ROW, fitRow, fitWidth, orderedSessions, sessionListRows, truncateTitle } from "./session-list";
-import { followStartLine, threadWindow } from "./stream";
+import { THREAD_VIEWPORT_LINES, followStartLine, threadWindow } from "./stream";
 import { threadItems } from "./quiet";
 
 export function truncateRow(title: string): string {
@@ -169,12 +169,9 @@ export async function renderSession(bridge: EvenAppBridge, s: AppState): Promise
   await setText(bridge, IDS.dot, connDot(s.conn));
 
   // Offline, a chat that is still loading will not load until the bridge is back.
-  const body = isHistoryLoading(s)
-    ? (isConnected(s) ? "loading session..." : offlineBody(s))
-    : displayThreadItems(s).length === 0
-      ? emptyBody(s)
-      : threadViewportText(s);
-  await setText(bridge, IDS.body, body);
+  if (isHistoryLoading(s)) await setBodyText(bridge, isConnected(s) ? "loading session..." : offlineBody(s));
+  else if (displayThreadItems(s).length === 0) await setBodyText(bridge, emptyBody(s));
+  else await setThreadWindow(bridge, threadViewportWindow(s), THREAD_VIEWPORT_LINES);
 
   await setText(bridge, IDS.status, statusText(s));
 }
@@ -190,9 +187,9 @@ function emptyBody(s: AppState): string {
   return "tap to speak";
 }
 
-function threadViewportText(s: AppState): string {
+function threadViewportWindow(s: AppState) {
   // Review shows the pending transcript at the bottom, so it always follows.
-  return threadWindow(displayThreadItems(s), s.phase === "idle" ? s.scrollLine : null).content;
+  return threadWindow(displayThreadItems(s), s.phase === "idle" ? s.scrollLine : null);
 }
 
 function displayThreadItems(s: AppState): StreamItem[] {

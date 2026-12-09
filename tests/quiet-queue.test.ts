@@ -31,7 +31,7 @@ describe("quiet thread: the answer, not the working", () => {
 
   it("while a tool runs, the narration so far stays readable", () => {
     const items = [user("q"), said("Let me check."), tool("terminal", true)];
-    expect(quietThread(items)).toEqual([user("q"), said("Let me check.")]);
+    expect(quietThread(items, true)).toEqual([user("q"), said("Let me check.")]);
   });
 
   it("keeps the session banner", () => {
@@ -105,7 +105,7 @@ describe("sending while Hermes is answering", () => {
 
   it("the status bar says what tap and double tap do, and fits on one line", () => {
     const s = busyReview("hi");
-    expect(barText(s)).toBe("tap = queue · 2 taps = now · swipe↓ = redo");
+    expect(barText(s)).toBe("tap = queue · 2 taps = now · swipe↓ = discard");
     expect(statusText(s)).toBe(barText(s));             // not cut short
     expect(getTextWidth(barText(s))).toBeLessThanOrEqual(568);
   });

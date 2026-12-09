@@ -226,8 +226,8 @@ describe("barText", () => {
   it("recording / transcribing / review", () => {
     expect(barText({ ...base, phase: "recording" })).toBe("● recording · tap to stop");
     expect(barText({ ...base, phase: "transcribing" })).toBe("transcribing…");
-    expect(barText({ ...base, phase: "review", conn: "connected" })).toBe("tap = send · swipe↓ = redo");
-    expect(barText({ ...base, phase: "review", conn: "reconnecting" })).toBe("offline · tap to reconnect · swipe↓ = redo");
+    expect(barText({ ...base, phase: "review", conn: "connected" })).toBe("tap = send · swipe↓ = discard");
+    expect(barText({ ...base, phase: "review", conn: "reconnecting" })).toBe("offline · tap to reconnect · swipe↓ = discard");
   });
   it("idle reflects the turn state", () => {
     expect(barText({ ...base, phase: "idle", turn: "idle" })).toBe("ready");

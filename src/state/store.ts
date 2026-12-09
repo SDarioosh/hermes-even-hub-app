@@ -1,5 +1,6 @@
 import type { CurrentModel, HistoryItem, ModelProvider, ServerMsg, SessionItem } from "../protocol";
-import { activityLabel } from "../ui/quiet";
+import { activityLabel, threadItems } from "../ui/quiet";
+import { tailStartLine, threadLines } from "../ui/stream";
 
 /** `providers` and `models` are the two levels of the model picker. */
 export type Screen = "list" | "session" | "providers" | "models";
@@ -34,6 +35,8 @@ export interface AppState {
   queued: string[];
   /** When the current recording started (ms epoch); 0 when not recording. */
   recordingSince: number;
+  /** When the transcript under review appeared (ms epoch). */
+  reviewSince: number;
 }
 
 /** A recording stops itself (and is transcribed) at this length, so the mic is never left on. */
@@ -84,7 +87,25 @@ export function initialState(): AppState {
     queueSupported: false,
     queued: [],
     recordingSince: 0,
+    reviewSince: 0,
   };
+}
+
+/** A turn ended (or another began): no tool of it is still running, even one an interrupt cut off. */
+function finishTools(stream: StreamItem[]): StreamItem[] {
+  return stream.some((it) => it.kind === "tool" && it.running)
+    ? stream.map((it) => (it.kind === "tool" && it.running ? { ...it, running: false } : it))
+    : stream;
+}
+
+/**
+ * Where the body stands once new reply text arrives. Following (null), or held at the
+ * newest lines, keeps following; a window the wearer scrolled up to stays where it is,
+ * so they can read back while Hermes is still answering.
+ */
+function keepReading(s: AppState): number | null {
+  if (s.scrollLine === null) return null;
+  return s.scrollLine >= tailStartLine(threadLines(threadItems(s)).length) ? null : s.scrollLine;
 }
 
 // Assistant output before the first user item is the session banner (model,
@@ -132,7 +153,8 @@ export function reduce(s: AppState, m: ServerMsg): AppState {
         ...s,
         sessions: { ...s.sessions, active: resync ? s.sessions.active : m.active },
         history: resync ? { loadingFor: s.sessions.active, failedFor: null } : s.history,
-        turn: m.busy ? s.turn : "idle",
+        // Busy after a reconnect: say so even if this screen had lost track of the turn.
+        turn: m.busy ? (s.turn === "idle" ? "working" : s.turn) : "idle",
         modelsSupported: Boolean(m.caps && (m.caps as Record<string, unknown>).models),
         queueSupported: Boolean(m.caps && (m.caps as Record<string, unknown>).queue),
         // The bridge's queue survives a reconnect; a restarted bridge has none.
@@ -196,21 +218,21 @@ export function reduce(s: AppState, m: ServerMsg): AppState {
       // transcription would otherwise leave the wearer stuck on "transcribing…".
       return { ...s, notice: m.msg, phase: s.phase === "transcribing" ? "idle" : s.phase };
     case "assistant.delta":
-      return { ...s, history: { loadingFor: null, failedFor: null }, stream: appendStream(s.stream, m.text), scrollLine: null };
+      return { ...s, history: { loadingFor: null, failedFor: null }, stream: appendStream(s.stream, m.text), scrollLine: keepReading(s) };
     case "assistant":
-      return { ...s, history: { loadingFor: null, failedFor: null }, stream: replaceAssistantSnapshot(s.stream, m.text), scrollLine: null };
+      return { ...s, history: { loadingFor: null, failedFor: null }, stream: replaceAssistantSnapshot(s.stream, m.text), scrollLine: keepReading(s) };
     case "tool.start":
       return {
         ...s,
         history: { loadingFor: null, failedFor: null },
         stream: [...s.stream, { kind: "tool", name: m.name, label: m.label, running: true }],
         turn: "working",
-        scrollLine: null,
+        scrollLine: keepReading(s),
       };
     case "tool.end":
       return { ...s, stream: patchTool(s.stream, m.name, m.ok) };
     case "turn.done":
-      return { ...s, turn: "idle" };
+      return { ...s, turn: "idle", stream: finishTools(s.stream) };
     case "queue":
       return { ...s, queued: Array.isArray(m.items) ? m.items.filter((q) => typeof q === "string") : [] };
     case "turn.start": {
@@ -220,15 +242,15 @@ export function reduce(s: AppState, m: ServerMsg): AppState {
       return {
         ...s,
         queued,
-        stream: [...s.stream, { kind: "user", text: m.text }],
+        stream: [...finishTools(s.stream), { kind: "user", text: m.text }],
         turn: "thinking",
-        scrollLine: null,
+        scrollLine: keepReading(s),
       };
     }
     case "transcript":
       if (s.phase !== "transcribing") return s;
       return m.text.trim()
-        ? { ...s, pending: { transcript: m.text }, phase: "review", scrollLine: null }
+        ? { ...s, pending: { transcript: m.text }, phase: "review", scrollLine: null, reviewSince: Date.now() }
         : { ...s, phase: "idle" };
     default:
       return s;
@@ -260,8 +282,8 @@ export function barText(s: AppState, now = Date.now()): string {
     }
     case "transcribing": return "transcribing…";
     case "review":
-      if (!isConnected(s)) return `${offlineText(s)} · swipe↓ = redo`;
-      return canQueue(s) ? "tap = queue · 2 taps = now · swipe↓ = redo" : "tap = send · swipe↓ = redo";
+      if (!isConnected(s)) return `${offlineText(s)} · swipe↓ = discard`;
+      return canQueue(s) ? "tap = queue · 2 taps = now · swipe↓ = discard" : "tap = send · swipe↓ = discard";
     case "idle":
     default: {
       if (s.notice) return `error: ${s.notice}`;
@@ -270,15 +292,16 @@ export function barText(s: AppState, now = Date.now()): string {
       if (isHistoryLoading(s)) return "loading session...";
       if (isHistoryUnavailable(s)) return "chat not loaded · tap to retry";
       const waiting = s.queued.length ? ` · ${s.queued.length} queued` : "";
-      if (s.turn === "working") {
-        // What Hermes is doing in a word or two; the tool's name and arguments stay off the glasses.
-        for (let i = s.stream.length - 1; i >= 0; i--) {
-          const it = s.stream[i];
-          if (it.kind === "tool" && it.running) return `${activityLabel(it.name)}…${waiting}`;
-        }
-        return `working…${waiting}`;
+      if (s.turn === "idle") return "ready";
+      // What Hermes is doing in a word or two, from this turn's items only (an earlier turn's
+      // tool can't still be running); the tool's name and arguments stay off the glasses.
+      for (let i = s.stream.length - 1; i >= 0; i--) {
+        const it = s.stream[i];
+        if (it.kind === "user") break;
+        if (it.kind === "tool" && it.running) return `${activityLabel(it.name)}…${waiting}`;
+        if (it.kind === "assistant" && i === s.stream.length - 1) return `answering…${waiting}`;
       }
-      return s.turn === "thinking" ? `thinking…${waiting}` : "ready";
+      return s.turn === "thinking" ? `thinking…${waiting}` : `working…${waiting}`;
     }
   }
 }
@@ -302,7 +325,9 @@ export function isAuthFailed(s: AppState): boolean {
 
 /** What to say while there is no bridge, and what a tap will do about it. */
 export function offlineText(s: AppState): string {
-  return isAuthFailed(s) ? "token rejected · fix it on the phone" : "offline · tap to reconnect";
+  if (isAuthFailed(s)) return "token rejected · fix it on the phone";
+  // A reconnect is under way (a tap's, or the automatic retry): say so, so a tap visibly did something.
+  return s.conn.startsWith("connecting") ? "connecting…" : "offline · tap to reconnect";
 }
 
 export function connDot(conn: string): string {
