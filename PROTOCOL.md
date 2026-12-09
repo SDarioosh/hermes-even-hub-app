@@ -13,7 +13,7 @@ Discriminator field: `t` (string, required on every frame)
 | `hello`           | `token: string`, `device: string`, `caps?: {prompts?: boolean}` | First frame after connect. Authenticates the client and identifies the device model. `caps.prompts` says this app draws approval / question cards. |
 | `sessions.list`   | _(none)_                            | Request the full session list. |
 | `sessions.switch` | `id: string`                        | Activate an existing session by ID. |
-| `sessions.new`    | `title?: string`                    | Create a new session, optionally with a title. |
+| `sessions.new`    | `title?: string`, `project?: string` | Create a new session, optionally with a title. `project` (bridge `caps.projects`) starts it in that project's folder. |
 | `text`            | `text: string`, `mode?: "queue" \| "now"` | Send a user text message to the active session. With `mode` (bridge `caps.queue`) the bridge decides when it runs: `queue` waits for the running turn to end, `now` stops it and runs next (ahead of the queue). Sent while idle, either mode runs at once and the bridge answers `turn.start`. Without `mode`, Hermes's `busy_input_mode` applies. |
 | `stop`            | _(none)_                            | Interrupt the active assistant turn. |
 | `audio.start`     | _(none)_                            | Begin streaming PCM audio (see Binary Frames below). |
@@ -29,7 +29,7 @@ Discriminator field: `t` (string, required on every frame)
 | `t`          | Fields                                                          | Description |
 |--------------|-----------------------------------------------------------------|-------------|
 | `hello.ok`   | `caps: Record<string, unknown>`, `active: string \| null`, `busy?: boolean`, `queued?: string[]` | Handshake acknowledgement. `caps.queue` means `text` accepts `mode`; `queued` is the bridge's current queue. `caps` lists server capabilities; `active` is the currently active session ID (or null); `busy` is true when a turn is still running (a reconnect mid-reply). After a reconnect inside a chat the app sends `sessions.switch` for that chat to reload what it missed. |
-| `sessions`   | `items: SessionItem[]`, `active: string \| null`                | Full session list. `active` is the currently active session ID. |
+| `sessions`   | `items: SessionItem[]`, `active: string \| null`, `projects?: {id, name, count}[]` | Full session list. `active` is the currently active session ID. With `caps.projects`, `projects` lists Hermes's projects (most recently used first) and an item's optional `project` says which one it belongs to. |
 | `active`     | `id: string`                                                    | Notifies the client which session is now active (after switch or new). |
 | `transcript` | `text: string`                                                  | A transcription chunk of user speech. |
 | `assistant`  | `text: string`                                                  | Full assistant text snapshot for the current message segment. The client replaces the current assistant segment when this arrives. |

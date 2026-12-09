@@ -108,7 +108,8 @@ States: `list → session(idle) → recording → transcribing → review → id
 
 | State | Swipe ↑/↓ | Tap | Double-press |
 |-------|-----------|-----|--------------|
-| **List** | scroll sessions | open highlighted row / `＋New` / `Model:` / `More…` / `< Newer` | **exit app** (system dialog) |
+| **List** | scroll sessions | open highlighted row / `＋New` / `Model:` / a `# project` / `More…` / `< Newer` | **exit app** (system dialog) |
+| **Project** | scroll its chats | open a chat / `＋ New chat in <project>` / `< Back` | back to list |
 | **Model · providers** | scroll providers | open a provider's models / `< Back` | back to list |
 | **Model · models** | scroll models | **switch to that model** → list / `< Back` | back to list |
 | **Session · idle** | scroll chat history | **start recording** (or, when Hermes is waiting on you, show its question) | back to list (a running reply carries on; reopening the chat shows it still working) |
@@ -122,6 +123,16 @@ transcript arrived would otherwise send it.
 
 The glasses list holds 20 rows, so a long session list is paged: the last row of a full page
 is `More: N older…`, and later pages start with `< Newer`.
+
+### Chats by project
+
+With a bridge that has `caps.projects`, the list shows a row per Hermes project (the desktop's
+named workspaces) after `Model:`, as `# <project> · N chats`, most recently used first (up to
+10). A project row opens its chats with `＋ New chat in <project>` on top: that chat runs its
+commands in the project's folder and shows up under the project on the desktop too. Opening an
+existing project chat from the glasses also runs it in that chat's folder. `＋ New session` on
+the main list still starts a chat in Hermes's default folder, and the main list still shows
+every chat.
 
 ### Approvals and questions
 

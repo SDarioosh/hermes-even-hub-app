@@ -3,6 +3,15 @@ export interface SessionItem {
   title: string;
   updated: number;
   tokens?: number;
+  /** The Hermes project this chat belongs to (bridge caps.projects). */
+  project?: string;
+}
+
+/** A Hermes project (the desktop's named workspaces), with how many listed chats are in it. */
+export interface ProjectItem {
+  id: string;
+  name: string;
+  count: number;
 }
 
 export type HistoryItem =
@@ -44,7 +53,7 @@ export interface Prompt {
 
 export type ServerMsg =
   | { t: "hello.ok"; caps: Record<string, unknown>; active: string | null; busy?: boolean; queued?: string[]; prompts?: Prompt[] }
-  | { t: "sessions"; items: SessionItem[]; active: string | null }
+  | { t: "sessions"; items: SessionItem[]; active: string | null; projects?: ProjectItem[] }
   | { t: "active"; id: string }
   | { t: "history"; id: string; items: HistoryItem[]; ok?: boolean }
   | { t: "transcript"; text: string }
@@ -100,8 +109,9 @@ export const sessionsList = () => JSON.stringify({ t: "sessions.list" });
 export const sessionsSwitch = (id: string) =>
   JSON.stringify({ t: "sessions.switch", id });
 
-export const sessionsNew = (title?: string) =>
-  JSON.stringify({ t: "sessions.new", title });
+/** `project` (bridge caps.projects): start the chat in that project's folder. */
+export const sessionsNew = (title?: string, project?: string) =>
+  JSON.stringify(project ? { t: "sessions.new", title, project } : { t: "sessions.new", title });
 
 /**
  * `mode` (bridge caps.queue): "queue" runs the message after the current turn, "now" stops
