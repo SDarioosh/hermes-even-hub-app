@@ -5,6 +5,7 @@ import { barText, connDot, isAuthFailed, isConnected, isHistoryLoading, isHistor
 import { IDS, setText, showListPage, showLoadingPage } from "./render";
 import { LOADING_SESSIONS_ROW, fitRow, fitWidth, orderedSessions, sessionListRows, truncateTitle } from "./session-list";
 import { tailStartLine, threadWindow } from "./stream";
+import { threadItems } from "./quiet";
 
 export function truncateRow(title: string): string {
   return truncateTitle(title);
@@ -195,10 +196,11 @@ function threadViewportText(s: AppState): string {
 }
 
 function displayThreadItems(s: AppState): StreamItem[] {
+  const items = threadItems(s);
   if (s.phase === "review" && s.pending) {
-    return [...s.stream, { kind: "user", text: s.pending.transcript }];
+    return [...items, { kind: "user", text: s.pending.transcript }];
   }
-  return s.stream;
+  return items;
 }
 
 /** The status bar is one line: a long error would wrap out of sight, so cut it to fit. */
@@ -213,5 +215,5 @@ export function statusText(s: AppState): string {
 
 function isReadingHistory(s: AppState): boolean {
   if (s.phase !== "idle" || s.scrollLine === null) return false;
-  return s.scrollLine < tailStartLine(threadWindow(s.stream, s.scrollLine).totalLines);
+  return s.scrollLine < tailStartLine(threadWindow(threadItems(s), s.scrollLine).totalLines);
 }

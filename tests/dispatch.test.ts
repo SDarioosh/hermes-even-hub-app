@@ -128,11 +128,12 @@ describe("dispatch: session review", () => {
     expect(r.state.stream).toEqual([]);
     expect(r.effects).toEqual([]);
   });
-  it("double-press discards and returns to the list", () => {
-    const r = dispatch(review("oops"), "doubleClick");
-    expect(r.state.screen).toBe("list");
+  it("double-press sends too (\"send now\"), so it never discards a message", () => {
+    const r = dispatch(review("add dark mode"), "doubleClick");
+    expect(r.state.screen).toBe("session");
     expect(r.state.pending).toBeNull();
-    expect(r.effects).toEqual([{ kind: "send", frame: sessionsList() }]);
+    expect(r.state.turn).toBe("thinking");
+    expect(r.effects).toEqual([{ kind: "send", frame: textMsg("add dark mode") }]);
   });
   it("tap send resets scroll to follow mode (null)", () => {
     const r = dispatch({ ...review("hello"), scrollLine: 3 }, "click");

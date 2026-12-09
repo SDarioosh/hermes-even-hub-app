@@ -25,7 +25,7 @@ export interface CurrentModel {
 }
 
 export type ServerMsg =
-  | { t: "hello.ok"; caps: Record<string, unknown>; active: string | null; busy?: boolean }
+  | { t: "hello.ok"; caps: Record<string, unknown>; active: string | null; busy?: boolean; queued?: string[] }
   | { t: "sessions"; items: SessionItem[]; active: string | null }
   | { t: "active"; id: string }
   | { t: "history"; id: string; items: HistoryItem[]; ok?: boolean }
@@ -35,6 +35,10 @@ export type ServerMsg =
   | { t: "tool.start"; name: string; label?: string; emoji?: string }
   | { t: "tool.end"; name: string; ok: boolean }
   | { t: "turn.done" }
+  /** The messages waiting behind the running turn (bridge caps.queue). */
+  | { t: "queue"; items: string[] }
+  /** A message sent with a send mode started running as a turn. */
+  | { t: "turn.start"; text: string }
   | { t: "models"; current: CurrentModel; providers: ModelProvider[]; note?: string }
   | { t: "model"; ok: boolean; text: string }
   | { t: "ping" }
@@ -51,6 +55,8 @@ const SERVER_TYPES = new Set([
   "tool.start",
   "tool.end",
   "turn.done",
+  "queue",
+  "turn.start",
   "models",
   "model",
   "ping",
@@ -68,7 +74,14 @@ export const sessionsSwitch = (id: string) =>
 export const sessionsNew = (title?: string) =>
   JSON.stringify({ t: "sessions.new", title });
 
-export const textMsg = (text: string) => JSON.stringify({ t: "text", text });
+/**
+ * `mode` (bridge caps.queue): "queue" runs the message after the current turn, "now" stops
+ * the current turn and runs it next. Without one, Hermes's own busy setting decides.
+ */
+export type SendMode = "queue" | "now";
+
+export const textMsg = (text: string, mode?: SendMode) =>
+  JSON.stringify(mode ? { t: "text", text, mode } : { t: "text", text });
 
 export const stopMsg = () => JSON.stringify({ t: "stop" });
 

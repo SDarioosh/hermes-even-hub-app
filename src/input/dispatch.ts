@@ -1,7 +1,8 @@
-import { isAuthFailed, isConnected, isHistoryUnavailable, type AppState } from "../state/store";
+import { canQueue, isAuthFailed, isConnected, isHistoryUnavailable, type AppState } from "../state/store";
 import { modelSet, modelsList, sessionsNew, sessionsSwitch, textMsg, sessionsList } from "../protocol";
 import { scrollDownLine, scrollUpLine } from "../ui/stream";
 import { MODEL_ROW_ID, MORE_ROW_ID, NEWER_ROW_ID, OFFLINE_ROW_ID, buildListView } from "../ui/views";
+import { threadItems } from "../ui/quiet";
 
 export type Gesture = "click" | "doubleClick" | "scrollUp" | "scrollDown";
 
@@ -17,7 +18,7 @@ export interface DispatchResult { state: AppState; effects: Effect[]; }
 
 const enterSession = (s: AppState, active: string | null): AppState => ({
   ...s, screen: "session", phase: "idle", stream: [], pending: null, turn: "idle",
-  scrollLine: null,
+  scrollLine: null, queued: [], // the bridge drops a chat's queue when another chat opens
   history: { loadingFor: active, failedFor: null },
   sessions: { ...s.sessions, active },
 });
@@ -124,11 +125,11 @@ export function dispatch(s: AppState, g: Gesture, index?: number, shown?: ListSn
     // The firmware scrolls the body itself and only reports a swipe at the top or
     // bottom edge; these move the window it scrolls (see ui/stream.ts).
     if (g === "scrollUp") {
-      const prev = scrollUpLine(s.stream, s.scrollLine);
+      const prev = scrollUpLine(threadItems(s), s.scrollLine);
       return prev === s.scrollLine ? { state: s, effects: [] } : { state: { ...s, scrollLine: prev }, effects: [] };
     }
     if (g === "scrollDown") {
-      const next = scrollDownLine(s.stream, s.scrollLine);
+      const next = scrollDownLine(threadItems(s), s.scrollLine);
       return next === s.scrollLine ? { state: s, effects: [] } : { state: { ...s, scrollLine: next }, effects: [] };
     }
     return { state: s, effects: [] };
@@ -143,9 +144,24 @@ export function dispatch(s: AppState, g: Gesture, index?: number, shown?: ListSn
     return { state: s, effects: [] };
   }
   if (s.phase === "review") {
+    // Tap sends; so does a double tap, which while Hermes is busy means "send now".
+    const send = g === "click" || g === "doubleClick";
     // Sending while offline would drop the message and leave "thinking…" forever.
-    if (g === "click" && s.pending && !isConnected(s)) return reconnect(s);
-    if (g === "click" && s.pending) {
+    if (send && s.pending && !isConnected(s)) return reconnect(s);
+    if (send && s.pending && canQueue(s)) {
+      // Hermes is answering: a tap waits for that turn, a double tap stops it and goes next.
+      // Shown as queued until the bridge says it started (turn.start).
+      const text = s.pending.transcript;
+      const now = g === "doubleClick";
+      return {
+        state: {
+          ...s, pending: null, phase: "idle", scrollLine: null,
+          queued: now ? [text, ...s.queued] : [...s.queued, text],
+        },
+        effects: [{ kind: "send", frame: textMsg(text, now ? "now" : "queue") }],
+      };
+    }
+    if (send && s.pending) {
       const text = s.pending.transcript;
       return {
         state: { ...s, stream: [...s.stream, { kind: "user", text }], pending: null, phase: "idle", turn: "thinking", scrollLine: null },
@@ -153,7 +169,6 @@ export function dispatch(s: AppState, g: Gesture, index?: number, shown?: ListSn
       };
     }
     if (g === "scrollDown") return { state: { ...s, pending: null, phase: "idle" }, effects: [] };
-    if (g === "doubleClick") return { state: { ...s, screen: "list", phase: "idle", pending: null }, effects: [{ kind: "send", frame: sessionsList() }] };
     return { state: s, effects: [] };
   }
   return { state: s, effects: [] };
