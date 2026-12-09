@@ -111,9 +111,13 @@ States: `list → session(idle) → recording → transcribing → review → id
 | **List** | scroll sessions | open highlighted row / `＋New` / `Model:` / `More…` / `< Newer` | **exit app** (system dialog) |
 | **Model · providers** | scroll providers | open a provider's models / `< Back` | back to list |
 | **Model · models** | scroll models | **switch to that model** → list / `< Back` | back to list |
-| **Session · idle** | scroll chat history | **start recording** | back to list |
+| **Session · idle** | scroll chat history | **start recording** | back to list (a running reply carries on; reopening the chat shows it still working) |
 | **Session · recording** | — | **stop → transcribe → review** | cancel recording → idle |
-| **Session · review** | ↓ = **redo** (discard, re-arm) | **send** to Hermes (**queue** it while Hermes is answering) | **send now** (stops the running turn and goes next) |
+| **Session · review** | ↓ = **discard** (tap to record again) | **send** to Hermes (**queue** it while Hermes is answering) | **send now** (stops the running turn and goes next) |
+
+Taps in the first 0.7 s after a transcript appears are ignored. A double tap cancels a recording
+or a transcription but sends at review, so one meant as "cancel" that lands just after the
+transcript arrived would otherwise send it.
 
 The glasses list holds 20 rows, so a long session list is paged: the last row of a full page
 is `More: N older…`, and later pages start with `< Newer`.
@@ -154,19 +158,22 @@ what's happening now:
 | `ready` | session open, awaiting your tap |
 | `ready · history` | scrolled up into older messages |
 | `offline · tap to reconnect` | no bridge connection; a tap reconnects now |
+| `connecting…` | a reconnect is under way |
 | `● 0:07 recording · tap to stop` | mic on, with how long; it stops by itself at 2:00 (and is transcribed), saying so for the last 15 s |
 | `transcribing…` | Whisper running on the Mac |
-| `tap = send · swipe↓ = redo` | transcript shown, awaiting confirm |
-| `tap = queue · 2 taps = now · swipe↓ = redo` | transcript shown while Hermes is still answering |
+| `tap = send · swipe↓ = discard` | transcript shown, awaiting confirm |
+| `tap = queue · 2 taps = now · swipe↓ = discard` | transcript shown while Hermes is still answering |
 | `thinking…` | turn sent, before first token |
 | `running code…`, `browsing…`, … | a tool is active (named by what it does) |
+| `answering…` | Hermes is writing its reply |
 | `… · 2 queued` | messages waiting to run after this turn |
 
 ### Talking while Hermes answers
 
 You can record while a turn is running. At review, a **tap queues** the message: it shows as
 `> (queued) …` and runs when the current turn ends. A **double tap sends it now**: the running
-turn stops and your message goes next, ahead of anything queued. The bridge holds the queue
+turn stops and your message goes next, ahead of anything queued. The stopped turn shows
+`(stopped)` in place of its narration, which would otherwise read like an answer. The bridge holds the queue
 (`hello.ok` → `caps.queue`), so it survives a reconnect; opening another chat drops it. With an
 older bridge a tap sends as before and Hermes's `busy_input_mode` decides.
 
@@ -175,8 +182,13 @@ line**: the glasses scroll down through it themselves (with their scrollbar), an
 the bottom of what they hold brings in the next line, down to the end, where it stays.
 **Swipe up goes back a whole screen** (the old top line is now at the bottom, and a page never
 opens on the second half of a wrapped sentence); from there the glasses scroll down through it
-by themselves again. The bar adds `· history` once you are above the latest reply. New reply
-text, or a tap to record, jumps back to following.
+by themselves again. The bar adds `· history` once you are above the latest reply.
+
+While a long reply is still arriving, the body isn't redrawn for text below the screen (a
+redraw would snap the glasses' scroll back to the top on every chunk); swipe past the bottom
+of what they hold to bring in the rest. Scrolled up into older messages, you stay there as
+the reply arrives. Following the newest lines keeps following, and a tap to record jumps
+back to it.
 
 ## Voice Input
 
@@ -184,7 +196,7 @@ Inside a session, **tap to start recording**; the mic captures PCM audio (16 kHz
 mono) and streams it as binary WebSocket frames to the bridge. **Tap again to stop** — the
 bridge transcribes via `faster-whisper` and returns the transcript. You **review** it inline
 as the next `>` line in the thread, then **tap to send** it to Hermes (or **swipe down to
-redo**). Assistant replies stream back as incremental deltas.
+discard** it). Assistant replies stream back as incremental deltas.
 
 ## Packaging
 
