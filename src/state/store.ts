@@ -333,6 +333,12 @@ export function reduce(s: AppState, m: ServerMsg): AppState {
     case "queue":
       return { ...s, queued: Array.isArray(m.items) ? m.items.filter((q) => typeof q === "string") : [] };
     case "turn.start": {
+      if (m.from) {
+        // A turn started on another surface (Desktop): its message joins the thread, marked;
+        // an automation's turn (no text) only shows that Hermes is working.
+        const said: StreamItem[] = m.text.trim() ? [{ kind: "user", text: m.text, from: m.from }] : [];
+        return { ...s, stream: [...finishTools(s.stream), ...said], turn: "thinking", scrollLine: keepReading(s) };
+      }
       // A queued message (or one sent with a mode) is running: it joins the thread now.
       const i = s.queued.indexOf(m.text);
       const queued = i >= 0 ? [...s.queued.slice(0, i), ...s.queued.slice(i + 1)] : s.queued;
@@ -409,6 +415,7 @@ export function barText(s: AppState, now = Date.now()): string {
       if (isHistoryLoading(s)) return "loading session...";
       if (isHistoryUnavailable(s)) return "chat not loaded · tap to retry";
       if (s.prompts.length) return PROMPT_WAITING_TEXT;
+      if (isReadOnly(s)) return READ_ONLY_TEXT;
       const waiting = s.queued.length ? ` · ${s.queued.length} queued` : "";
       if (s.turn === "idle") return "ready";
       // What Hermes is doing in a word or two, from this turn's items only (an earlier turn's
@@ -430,6 +437,15 @@ export function barText(s: AppState, now = Date.now()): string {
  */
 export function canQueue(s: AppState): boolean {
   return s.queueSupported && (s.turn !== "idle" || s.queued.length > 0);
+}
+
+/** The status bar in a chat the glasses can read but not continue. */
+export const READ_ONLY_TEXT = "read-only chat · start a new one to talk";
+
+/** The open chat came from a messaging platform: the bridge can show it, not send to it. */
+export function isReadOnly(s: AppState): boolean {
+  const id = s.sessions.active;
+  return Boolean(id && s.sessions.items.some((it) => it.id === id && it.readonly));
 }
 
 /** The status bar while a prompt waits behind the chat (a tap opens it). */

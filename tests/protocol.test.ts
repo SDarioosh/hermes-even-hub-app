@@ -3,7 +3,7 @@ import { hello, parseServer, audioStart, audioStop } from "../src/protocol";
 
 describe("protocol", () => {
   it("builds a hello frame", () => {
-    expect(JSON.parse(hello("tok", "g2"))).toEqual({ t: "hello", token: "tok", device: "g2", caps: { prompts: true } });
+    expect(JSON.parse(hello("tok", "g2"))).toEqual({ t: "hello", token: "tok", device: "g2", caps: { prompts: true, live: true } });
   });
   it("parses an assistant frame", () => {
     const msg = parseServer(JSON.stringify({ t: "assistant", text: "hi" }));

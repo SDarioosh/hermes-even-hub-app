@@ -1,6 +1,6 @@
 import {
   canQueue, currentPrompt, dropPrompt, isAnswering, isAuthFailed, isConnected, isHistoryUnavailable,
-  showNextPrompt, type AppState,
+  isReadOnly, showNextPrompt, type AppState,
 } from "../state/store";
 import { modelSet, modelsList, promptReply, sessionsNew, sessionsSwitch, stopMsg, textMsg, sessionsList } from "../protocol";
 import { MENU } from "../ui/render";
@@ -245,6 +245,8 @@ export function dispatch(s: AppState, g: Gesture, index?: number, shown?: ListSn
     }
     // Hermes is waiting on an answer: a tap shows the question rather than starting a message.
     if (g === "click" && s.prompts.length) return { state: { ...showNextPrompt(s), answering: null }, effects: [] };
+    // A read-only chat: nothing to record into (the bar says so).
+    if (g === "click" && isReadOnly(s)) return { state: s, effects: [] };
     if (g === "click") {
       return { state: { ...s, phase: "recording", scrollLine: null, recordingSince: Date.now() }, effects: [{ kind: "startMic" }] };
     }
