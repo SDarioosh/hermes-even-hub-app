@@ -10,11 +10,11 @@ Discriminator field: `t` (string, required on every frame)
 
 | `t`               | Fields                              | Description |
 |-------------------|-------------------------------------|-------------|
-| `hello`           | `token: string`, `device: string`, `caps?: {prompts?: boolean}` | First frame after connect. Authenticates the client and identifies the device model. `caps.prompts` says this app draws approval / question cards. |
+| `hello`           | `token: string`, `device: string`, `caps?: {prompts?: boolean, live?: boolean}` | First frame after connect. Authenticates the client and identifies the device model. `caps.prompts` says this app draws approval / question cards; `caps.live` that it shows turns started on another surface (`turn.start` with `from`). |
 | `sessions.list`   | _(none)_                            | Request the full session list. |
 | `sessions.switch` | `id: string`                        | Activate an existing session by ID. |
 | `sessions.new`    | `title?: string`, `project?: string` | Create a new session, optionally with a title. `project` (bridge `caps.projects`) starts it in that project's folder. |
-| `text`            | `text: string`, `mode?: "queue" \| "now"` | Send a user text message to the active session. With `mode` (bridge `caps.queue`) the bridge decides when it runs: `queue` waits for the running turn to end, `now` stops it and runs next (ahead of the queue). Sent while idle, either mode runs at once and the bridge answers `turn.start`. Without `mode`, Hermes's `busy_input_mode` applies. |
+| `text`            | `text: string`, `mode?: "queue" \| "now"` | Send a user text message to the active session. With `mode` (bridge `caps.queue`) the bridge decides when it runs: `queue` waits for the running turn to end, `now` stops it and runs next (ahead of the queue; with bridge `caps.gateway` it redirects the running turn, ahead of Desktop's queue too). Sent while idle, either mode runs at once and the bridge answers `turn.start`. Without `mode`, Hermes's `busy_input_mode` applies. |
 | `stop`            | _(none)_                            | Interrupt the active assistant turn. |
 | `audio.start`     | _(none)_                            | Begin streaming PCM audio (see Binary Frames below). |
 | `audio.stop`      | _(none)_                            | End PCM audio stream. |
@@ -29,7 +29,7 @@ Discriminator field: `t` (string, required on every frame)
 | `t`          | Fields                                                          | Description |
 |--------------|-----------------------------------------------------------------|-------------|
 | `hello.ok`   | `caps: Record<string, unknown>`, `active: string \| null`, `busy?: boolean`, `queued?: string[]` | Handshake acknowledgement. `caps.queue` means `text` accepts `mode`; `queued` is the bridge's current queue. `caps` lists server capabilities; `active` is the currently active session ID (or null); `busy` is true when a turn is still running (a reconnect mid-reply). After a reconnect inside a chat the app sends `sessions.switch` for that chat to reload what it missed. |
-| `sessions`   | `items: SessionItem[]`, `active: string \| null`, `projects?: {id, name, count}[]` | Full session list. `active` is the currently active session ID. With `caps.projects`, `projects` lists Hermes's projects (most recently used first) and an item's optional `project` says which one it belongs to. |
+| `sessions`   | `items: SessionItem[]`, `active: string \| null`, `projects?: {id, name, count}[]` | Full session list. `active` is the currently active session ID. With bridge `caps.gateway` an item may be `readonly` (an old glasses chat): the app shows it but doesn't record into it. With `caps.projects`, `projects` lists Hermes's projects (most recently used first) and an item's optional `project` says which one it belongs to. |
 | `active`     | `id: string`                                                    | Notifies the client which session is now active (after switch or new). |
 | `transcript` | `text: string`                                                  | A transcription chunk of user speech. |
 | `assistant`  | `text: string`                                                  | Full assistant text snapshot for the current message segment. The client replaces the current assistant segment when this arrives. |
@@ -38,7 +38,7 @@ Discriminator field: `t` (string, required on every frame)
 | `tool.end`   | `name: string`, `ok: boolean`                                   | A tool invocation completed. `ok=false` indicates failure. |
 | `turn.done`  | _(none)_                                                        | The assistant turn is complete; no further `assistant` or `tool.*` frames will arrive for this turn. With messages queued, the bridge sends `turn.start` for the next one instead, and `turn.done` only when the queue is empty. |
 | `queue`      | `items: string[]`                                              | The messages waiting behind the running turn, in run order. Sent whenever it changes (including `[]` when a chat switch drops it). |
-| `turn.start` | `text: string`                                                 | A message sent with a `mode` is now running as a turn: the app adds it to the thread. |
+| `turn.start` | `text: string`, `from?: string`                                | A message sent with a `mode` is now running as a turn: the app adds it to the thread. With `from` (bridge `caps.live`, app `caps.live`) a turn started elsewhere (`desktop`, or `hermes` for an automation with empty `text`): shown as `> (desktop) …`, then streamed and ended with `turn.done` like the glasses' own. |
 | `models`     | `current: {model, provider}`, `providers: {slug, name, current, models[], total}[]`, `note?: string` | Model choices, current provider first (at most 19 providers × 100 models; the app pages long model lists). Empty `providers` with `note` when Hermes had no list. |
 | `model`      | `ok: boolean`, `text: string`                                   | Result of `model.set` (Hermes's confirmation or refusal). The app then sends `models.list` to refresh the current model. |
 | `prompt`     | `id`, `kind: "approval" \| "clarify"`, `title`, `text`, `choices: {id, label}[]`, `other?`, `skip?` | Hermes waits on the wearer (sent only when the app's `hello` had `caps.prompts`). An approval's `text` is the whole command then `Why: …`, its choices among `once` / `session` / `always` / `deny`; a question's `title` is the question, `other` means a spoken answer is taken. `hello.ok` `prompts` replays the ones still waiting after a reconnect. |
@@ -53,7 +53,9 @@ Discriminator field: `t` (string, required on every frame)
   "id":      "string",   // unique session ID
   "title":   "string",   // human-readable title
   "updated": 1234567890, // Unix timestamp (seconds) of last activity
-  "tokens":  1024        // optional token count
+  "tokens":  1024,       // optional token count
+  "project": "p_1",      // optional: the Hermes project it belongs to (bridge caps.projects)
+  "readonly": true       // optional: can be read, not continued (bridge caps.gateway)
 }
 ```
 

@@ -5,6 +5,8 @@ export interface SessionItem {
   tokens?: number;
   /** The Hermes project this chat belongs to (bridge caps.projects). */
   project?: string;
+  /** A chat started on a messaging platform (bridge caps.gateway): it can be read, not continued. */
+  readonly?: boolean;
 }
 
 /** A Hermes project (the desktop's named workspaces), with how many listed chats are in it. */
@@ -16,7 +18,8 @@ export interface ProjectItem {
 
 export type HistoryItem =
   /** `queued`: app-side only, a message waiting behind the running turn. */
-  | { kind: "user"; text: string; queued?: boolean }
+  /** `from`: a message sent from another surface (bridge caps.live), e.g. "desktop". */
+  | { kind: "user"; text: string; queued?: boolean; from?: string }
   | { kind: "tool"; name: string; label?: string; running: boolean; ok?: boolean }
   | { kind: "assistant"; text: string }
   | { kind: "banner"; text: string };
@@ -64,8 +67,11 @@ export type ServerMsg =
   | { t: "turn.done" }
   /** The messages waiting behind the running turn (bridge caps.queue). */
   | { t: "queue"; items: string[] }
-  /** A message sent with a send mode started running as a turn. */
-  | { t: "turn.start"; text: string }
+  /**
+   * A message sent with a send mode started running as a turn. With `from` (bridge caps.live)
+   * the turn was started elsewhere (Desktop, or `hermes` for an automation; `text` may be empty).
+   */
+  | { t: "turn.start"; text: string; from?: string }
   | { t: "models"; current: CurrentModel; providers: ModelProvider[]; note?: string }
   | { t: "model"; ok: boolean; text: string }
   | ({ t: "prompt" } & Prompt)
@@ -94,8 +100,11 @@ const SERVER_TYPES = new Set([
   "error",
 ]);
 
-/** What this app can draw, so the bridge knows to send prompt cards. */
-export const CLIENT_CAPS = { prompts: true } as const;
+/**
+ * What this app can draw: prompt cards, and turns started on another surface (`live`: the bridge
+ * streams them as `turn.start` with `from`, instead of reloading the chat when they end).
+ */
+export const CLIENT_CAPS = { prompts: true, live: true } as const;
 
 export const hello = (token: string, device: string) =>
   JSON.stringify({ t: "hello", token, device, caps: CLIENT_CAPS });

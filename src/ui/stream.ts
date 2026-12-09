@@ -29,7 +29,7 @@ export const THREAD_PAGE_UP_LINES = THREAD_VIEWPORT_LINES - 1;
 export const QUEUED_MARK = "(queued) ";
 
 function renderItem(it: StreamItem): string {
-  if (it.kind === "user") return `> ${it.queued ? QUEUED_MARK : ""}${it.text}`;
+  if (it.kind === "user") return `> ${it.queued ? QUEUED_MARK : ""}${it.from ? `(${it.from}) ` : ""}${it.text}`;
   if (it.kind === "tool") {
     const label = it.label?.trim() || it.name;
     return `/ ${label}${it.running ? "" : it.ok === false ? " fail" : " ok"}`;
