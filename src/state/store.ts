@@ -32,6 +32,19 @@ export interface AppState {
   queueSupported: boolean;
   /** Messages waiting to run after the current turn, in order (the bridge's list). */
   queued: string[];
+  /** When the current recording started (ms epoch); 0 when not recording. */
+  recordingSince: number;
+}
+
+/** A recording stops itself (and is transcribed) at this length, so the mic is never left on. */
+export const MAX_RECORDING_MS = 120_000;
+/** From this long before the limit, the bar says when the recording will stop. */
+const RECORDING_WARN_MS = 15_000;
+
+/** m:ss */
+export function clock(ms: number): string {
+  const s = Math.max(0, Math.floor(ms / 1000));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 }
 
 export interface ModelsState {
@@ -70,6 +83,7 @@ export function initialState(): AppState {
     modelsPage: 0,
     queueSupported: false,
     queued: [],
+    recordingSince: 0,
   };
 }
 
@@ -231,12 +245,19 @@ export function connectionLost(s: AppState): AppState {
   return { ...s, phase: "idle", notice: "connection lost, tap to try again" };
 }
 
-export function barText(s: AppState): string {
+export function barText(s: AppState, now = Date.now()): string {
   switch (s.phase) {
     // NOT an emoji. The firmware font has none and drops them SILENTLY, so this
     // rendered as a stray leading space and a bare word — on the one state that
     // most needs to be unmistakable at a glance. `●` is in the font.
-    case "recording": return "● recording · tap to stop";
+    case "recording": {
+      if (!s.recordingSince) return "● recording · tap to stop";
+      const elapsed = now - s.recordingSince;
+      const time = clock(Math.min(elapsed, MAX_RECORDING_MS));
+      return elapsed >= MAX_RECORDING_MS - RECORDING_WARN_MS
+        ? `● ${time} · stops at ${clock(MAX_RECORDING_MS)} · tap to stop`
+        : `● ${time} recording · tap to stop`;
+    }
     case "transcribing": return "transcribing…";
     case "review":
       if (!isConnected(s)) return `${offlineText(s)} · swipe↓ = redo`;

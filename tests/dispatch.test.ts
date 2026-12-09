@@ -164,23 +164,26 @@ function longSession(): AppState {
 }
 
 describe("dispatch: session idle scrolling", () => {
-  it("scrollUp from follow holds the window one line above the newest screenful", () => {
-    const total = threadWindow(longSession().stream, null).totalLines;
+  it("following a long reply shows it from its first line; scrollUp reaches the question", () => {
+    expect(threadWindow(longSession().stream, null).startLine).toBe(1);
     const r = dispatch(longSession(), "scrollUp");
-    expect(r.state.scrollLine).toBe(total - THREAD_VIEWPORT_LINES - 1);
+    expect(r.state.scrollLine).toBe(0);
     expect(r.effects).toEqual([]);
   });
   it("scrollUp clamps at the first line", () => {
     const r = dispatch({ ...longSession(), scrollLine: 0 }, "scrollUp");
     expect(r.state.scrollLine).toBe(0);
   });
-  it("scrollDown back to the newest screenful resumes follow (null)", () => {
+  it("scrollDown to the end of a long reply holds the last screenful, not its first line", () => {
     const total = threadWindow(longSession().stream, null).totalLines;
-    const r = dispatch({ ...longSession(), scrollLine: total - THREAD_VIEWPORT_LINES - 1 }, "scrollDown");
-    expect(r.state.scrollLine).toBeNull();
+    const end = total - THREAD_VIEWPORT_LINES;
+    const r = dispatch({ ...longSession(), scrollLine: end - 1 }, "scrollDown");
+    expect(r.state.scrollLine).toBe(end);
   });
-  it("scrollDown while already following is a no-op", () => {
-    const r = dispatch({ ...longSession(), scrollLine: null }, "scrollDown");
+  it("scrollDown back to the newest screenful resumes follow when the reply is short", () => {
+    const s: AppState = { ...longSession(), stream: [...longSession().stream, { kind: "user", text: "ok" }, { kind: "assistant", text: "fine" }] };
+    const total = threadWindow(s.stream, null).totalLines;
+    const r = dispatch({ ...s, scrollLine: total - THREAD_VIEWPORT_LINES - 1 }, "scrollDown");
     expect(r.state.scrollLine).toBeNull();
   });
   it("scrollUp on a single-page stream stays in follow mode (no-op)", () => {

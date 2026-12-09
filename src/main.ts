@@ -2,7 +2,7 @@ import { waitForEvenAppBridge, OsEventTypeList } from "@evenrealities/even_hub_s
 import "./style.css";
 import { loadBridgeDefaults } from "./config";
 import { BridgeClient } from "./net/ws-client";
-import { connectionLost, initialState, reduce, type AppState } from "./state/store";
+import { MAX_RECORDING_MS, connectionLost, initialState, reduce, type AppState } from "./state/store";
 import { createLoadingStartup, createSetupStartup, showListPage, showLoadingPage, showSessionPage } from "./ui/render";
 import { loadingText, renderSession, buildListView, buildScreenView, isListScreen, type ListView } from "./ui/views";
 import { renderPhoneSetup } from "./ui/phone";
@@ -63,7 +63,7 @@ async function boot(): Promise<void> {
     await createSetupStartup(bridge);
   }
 
-  const scheduleRender = serializeLatest(async (s: AppState) => {
+  const renderQueue = serializeLatest(async (s: AppState) => {
     if (glassesView === "setup") return;
     if (isListScreen(s)) {
       if (s.screen === "list" && !s.sessionsLoaded) {
@@ -93,6 +93,29 @@ async function boot(): Promise<void> {
     listRendered = false;
     await renderSession(bridge, s);
   });
+
+  /**
+   * While recording, redraw once a second so the bar's clock runs, and stop the recording
+   * at MAX_RECORDING_MS exactly as a tap would (it is transcribed, not thrown away).
+   */
+  let recordingTicker: ReturnType<typeof setInterval> | undefined;
+  const syncRecordingTicker = (s: AppState): void => {
+    if (s.phase === "recording" && !recordingTicker) {
+      recordingTicker = setInterval(() => {
+        if (state.phase !== "recording") return syncRecordingTicker(state);
+        if (Date.now() - state.recordingSince >= MAX_RECORDING_MS) fireAndForget(applyGesture("click"));
+        else renderQueue(state);
+      }, 1000);
+    } else if (s.phase !== "recording" && recordingTicker) {
+      clearInterval(recordingTicker);
+      recordingTicker = undefined;
+    }
+  };
+
+  const scheduleRender = (s: AppState): void => {
+    syncRecordingTicker(s);
+    renderQueue(s);
+  };
 
   const renderPhone = (): void => {
     renderPhoneSetup(root, {
@@ -273,6 +296,7 @@ async function boot(): Promise<void> {
     torn = true;
     off();
     clearTimeout(switchTimer);
+    clearInterval(recordingTicker);
     void capture.stop();
     stopSessionsRetry();
     client.disconnect();

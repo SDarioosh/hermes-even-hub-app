@@ -4,7 +4,7 @@ import type { AppState, StreamItem } from "../state/store";
 import { barText, connDot, isAuthFailed, isConnected, isHistoryLoading, isHistoryUnavailable, offlineText } from "../state/store";
 import { IDS, setText, showListPage, showLoadingPage } from "./render";
 import { LOADING_SESSIONS_ROW, fitRow, fitWidth, orderedSessions, sessionListRows, truncateTitle } from "./session-list";
-import { tailStartLine, threadWindow } from "./stream";
+import { followStartLine, threadWindow } from "./stream";
 import { threadItems } from "./quiet";
 
 export function truncateRow(title: string): string {
@@ -213,7 +213,8 @@ export function statusText(s: AppState): string {
   return fitWidth(base, STATUS_WIDTH_PX - getTextWidth(suffix)) + suffix;
 }
 
+/** Scrolled above where following would show (moving within the latest reply isn't history). */
 function isReadingHistory(s: AppState): boolean {
   if (s.phase !== "idle" || s.scrollLine === null) return false;
-  return s.scrollLine < tailStartLine(threadWindow(threadItems(s), s.scrollLine).totalLines);
+  return s.scrollLine < followStartLine(threadItems(s));
 }

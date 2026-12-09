@@ -18,8 +18,11 @@ export const THREAD_VIEWPORT_LINES = Math.floor(THREAD_BODY_INNER_HEIGHT / THREA
 /** Lines an app-driven swipe moves; matches the firmware's own one line per swipe. */
 export const THREAD_SCROLL_STEP_LINES = 1;
 
+/** How a message waiting behind the running turn is marked in the thread. */
+export const QUEUED_MARK = "(queued) ";
+
 function renderItem(it: StreamItem): string {
-  if (it.kind === "user") return `> ${it.text}`;
+  if (it.kind === "user") return `> ${it.queued ? QUEUED_MARK : ""}${it.text}`;
   if (it.kind === "tool") {
     const label = it.label?.trim() || it.name;
     return `/ ${label}${it.running ? "" : it.ok === false ? " fail" : " ok"}`;
@@ -50,11 +53,13 @@ export function wrapTextLines(text: string, maxWidth = THREAD_BODY_INNER_WIDTH):
  * - Any textContainerUpgrade of that container, even with identical text,
  *   snaps it back to the top. There is no API to set the scroll position.
  *
- * So following the newest text shows exactly the last screenful (no overflow,
- * nothing for the firmware to scroll). Reading history shows a window that
- * STARTS at `scrollLine` and runs down as far as the byte budget allows: the
- * firmware scrolls it downward natively, and each swipe up past its top edge
- * starts the window one line earlier.
+ * So following the newest text shows the last screenful (no overflow, nothing for
+ * the firmware to scroll) — unless the latest reply is longer than a screen: then
+ * it shows the reply FROM ITS FIRST LINE, as a window the firmware scrolls down
+ * natively, so a long answer reads top to bottom instead of ending-first.
+ * Reading history shows a window that STARTS at `scrollLine` and runs down as
+ * far as the byte budget allows: the firmware scrolls it downward natively, and
+ * each swipe up past its top edge starts the window one line earlier.
  */
 export interface ThreadWindow {
   /** First wrapped line shown; the firmware draws the window from here. */
@@ -74,14 +79,44 @@ export function tailStartLine(totalLines: number): number {
   return Math.max(0, totalLines - THREAD_VIEWPORT_LINES);
 }
 
+/** Wrapped line where `items[index]` begins (items are joined one per line). */
+function lineOfItem(items: StreamItem[], index: number): number {
+  return index <= 0 ? 0 : threadLines(items.slice(0, index)).length;
+}
+
+/**
+ * Wrapped line where the reply to the newest message the wearer sent begins, or
+ * null while that message has no reply yet (thinking, or a transcript under
+ * review). Queued messages below the reply don't count as sent.
+ */
+export function replyStartLine(items: StreamItem[]): number | null {
+  let sent = -1;
+  items.forEach((it, i) => { if (it.kind === "user" && !it.queued) sent = i; });
+  for (let i = sent + 1; i < items.length; i++) {
+    if (items[i].kind === "assistant") return lineOfItem(items, i);
+  }
+  return null;
+}
+
+/**
+ * Where following the newest text starts: the latest reply's first line when the
+ * reply is longer than a screen (so it is read from the top), else the last screenful.
+ */
+export function followStartLine(items: StreamItem[], totalLines = threadLines(items).length): number {
+  const tail = tailStartLine(totalLines);
+  const reply = replyStartLine(items);
+  return reply !== null && reply < tail ? reply : tail;
+}
+
 export function threadWindow(items: StreamItem[], scrollLine: number | null): ThreadWindow {
   const lines = threadLines(items);
   const total = lines.length;
-  if (scrollLine === null || scrollLine >= tailStartLine(total)) {
-    const startLine = tailStartLine(total);
-    return { startLine, endLine: total, totalLines: total, content: clampToBudget(lines.slice(startLine)) };
+  const tail = tailStartLine(total);
+  const start = scrollLine ?? followStartLine(items, total);
+  if (start >= tail) {
+    return { startLine: tail, endLine: total, totalLines: total, content: clampToBudget(lines.slice(tail)) };
   }
-  const startLine = Math.max(0, scrollLine);
+  const startLine = Math.max(0, start);
   const { content, count } = fillFromFront(lines.slice(startLine));
   return { startLine, endLine: startLine + count, totalLines: total, content };
 }
@@ -99,11 +134,16 @@ export function scrollUpLine(items: StreamItem[], scrollLine: number | null): nu
  * screenful resumes follow mode (null).
  */
 export function scrollDownLine(items: StreamItem[], scrollLine: number | null): number | null {
-  if (scrollLine === null) return null;
   const w = threadWindow(items, scrollLine);
+  const tail = tailStartLine(w.totalLines);
   const visibleTop = Math.max(w.startLine, w.endLine - THREAD_VIEWPORT_LINES);
   const next = visibleTop + THREAD_SCROLL_STEP_LINES;
-  return next >= tailStartLine(w.totalLines) ? null : next;
+  if (next < tail) return next;
+  // At the newest lines. Follow again when following shows the last screenful; when
+  // it would jump back up to the reply's first line, hold the last screenful instead.
+  if (followStartLine(items, w.totalLines) >= tail) return null;
+  if (scrollLine === null && w.endLine >= w.totalLines) return null; // the reply window already reaches the end
+  return tail;
 }
 
 /**
