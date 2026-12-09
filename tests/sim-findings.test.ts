@@ -150,3 +150,33 @@ describe("the body isn't redrawn for reply text below the screen", () => {
     expect(b.textContainerUpgrade).toHaveBeenCalledTimes(2);
   });
 });
+
+describe("a bridge that can't queue (installed but not loaded: Hermes wasn't restarted)", () => {
+  // What happened: the app was sent to an old bridge without caps.queue, so a tap at review
+  // while Hermes answered sent a plain message, which Hermes's default busy mode turned into
+  // an interrupt, and the bar had said only "tap = send".
+  const old = { t: "hello.ok" as const, caps: { models: true }, active: "s1" };
+  it("says so once on connecting", () => {
+    const s = reduce(session({ queueSupported: false }), old);
+    expect(barText(s)).toBe("error: bridge out of date, restart Hermes");
+    const again = reduce({ ...s, notice: "" }, old);
+    expect(again.notice).toBe("");
+  });
+  it("survives the tap that opens a chat, where the bar can show it", () => {
+    const listed: AppState = { ...reduce(session({ queueSupported: false }), old), screen: "list", sessionsLoaded: true,
+      sessions: { items: [{ id: "s1", title: "A", updated: 1 }], active: null } };
+    const opened = dispatch(listed, "click", 1, { ids: [null, "s1"] }).state;
+    expect(opened.screen).toBe("session");
+    expect(opened.notice).toBe("bridge out of date, restart Hermes");
+    expect(dispatch(opened, "scrollUp").state.notice).toBe("");
+  });
+  it("a current bridge says nothing", () => {
+    expect(reduce(session(), { t: "hello.ok", caps: { queue: true }, active: "s1" }).notice).toBe("");
+  });
+  it("at review while Hermes answers, the bar says a tap will send now, not queue", () => {
+    const s = session({ queueSupported: false, phase: "review", pending: { transcript: "x" }, turn: "working" });
+    expect(barText(s)).toBe("can't queue · tap = send now · swipe↓ = discard");
+    expect(getTextWidth(barText(s))).toBeLessThanOrEqual(568);
+    expect(barText({ ...s, turn: "idle" })).toBe("tap = send · swipe↓ = discard");
+  });
+});

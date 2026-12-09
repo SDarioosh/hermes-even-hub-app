@@ -37,7 +37,12 @@ export interface AppState {
   recordingSince: number;
   /** When the transcript under review appeared (ms epoch). */
   reviewSince: number;
+  /** The wearer was told this bridge is out of date (once per launch). */
+  staleBridgeWarned: boolean;
 }
+
+/** Shown once on connecting to a bridge that predates the queue (Hermes not restarted). */
+export const STALE_BRIDGE_NOTICE = "bridge out of date, restart Hermes";
 
 /** A recording stops itself (and is transcribed) at this length, so the mic is never left on. */
 export const MAX_RECORDING_MS = 120_000;
@@ -88,6 +93,7 @@ export function initialState(): AppState {
     queued: [],
     recordingSince: 0,
     reviewSince: 0,
+    staleBridgeWarned: false,
   };
 }
 
@@ -161,6 +167,12 @@ export function reduce(s: AppState, m: ServerMsg): AppState {
         queued: Array.isArray(m.queued) ? m.queued.filter((q) => typeof q === "string") : [],
         // A switch in flight on the old socket will never be answered on this one.
         models: s.models.switching ? { ...s.models, switching: false, requested: null } : s.models,
+        // A bridge without the queue is older than this app, usually one installed but not
+        // loaded yet (Hermes wasn't restarted). Say so: a message sent while Hermes answers
+        // would otherwise interrupt it instead of waiting.
+        // Once per launch: a reconnect to the same bridge needn't repeat it.
+        notice: m.caps && (m.caps as Record<string, unknown>).queue || s.staleBridgeWarned ? s.notice : STALE_BRIDGE_NOTICE,
+        staleBridgeWarned: s.staleBridgeWarned || !(m.caps && (m.caps as Record<string, unknown>).queue),
       };
     }
     case "models": {
@@ -283,7 +295,10 @@ export function barText(s: AppState, now = Date.now()): string {
     case "transcribing": return "transcribing…";
     case "review":
       if (!isConnected(s)) return `${offlineText(s)} · swipe↓ = discard`;
-      return canQueue(s) ? "tap = queue · 2 taps = now · swipe↓ = discard" : "tap = send · swipe↓ = discard";
+      if (canQueue(s)) return "tap = queue · 2 taps = now · swipe↓ = discard";
+      // Hermes is answering and this bridge can't hold the message: sending interrupts.
+      if (s.turn !== "idle") return "can't queue · tap = send now · swipe↓ = discard";
+      return "tap = send · swipe↓ = discard";
     case "idle":
     default: {
       if (s.notice) return `error: ${s.notice}`;

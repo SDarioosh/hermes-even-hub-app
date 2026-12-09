@@ -175,8 +175,11 @@ You can record while a turn is running. At review, a **tap queues** the message:
 `> (queued) …` and runs when the current turn ends. A **double tap sends it now**: the running
 turn stops and your message goes next, ahead of anything queued. The stopped turn shows
 `(stopped)` in place of its narration, which would otherwise read like an answer. The bridge holds the queue
-(`hello.ok` → `caps.queue`), so it survives a reconnect; opening another chat drops it. With an
-older bridge a tap sends as before and Hermes's `busy_input_mode` decides.
+(`hello.ok` → `caps.queue`), so it survives a reconnect; opening another chat drops it. An older
+bridge can't hold messages; usually it's a new one that is installed but not loaded yet,
+because Hermes wasn't restarted. Then opening a chat says `bridge out of date, restart Hermes`,
+and at review while Hermes answers the bar reads `can't queue · tap = send now`: a tap sends
+right away, and Hermes's `busy_input_mode` (by default, interrupt) decides what happens.
 
 The body follows the newest text, and a reply longer than the screen is shown **from its first
 line**: the glasses scroll down through it themselves (with their scrollbar), and a swipe past

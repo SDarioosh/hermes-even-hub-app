@@ -15,7 +15,7 @@ function midTurn(): AppState {
 
 describe("reconnecting inside a chat", () => {
   it("keeps the open chat when a restarted bridge reports no active session, and reloads it", () => {
-    const s = reduce(midTurn(), { t: "hello.ok", caps: {}, active: "" });
+    const s = reduce(midTurn(), { t: "hello.ok", caps: { queue: true }, active: "" });
     expect(s.sessions.active).toBe("s1");
     expect(s.history.loadingFor).toBe("s1");
     expect(barText(s)).toBe("loading session...");
@@ -32,7 +32,7 @@ describe("reconnecting inside a chat", () => {
   });
 
   it("the reloaded history replaces the half-streamed reply, so the resent text is not doubled", () => {
-    let s = reduce(midTurn(), { t: "hello.ok", caps: {}, active: "s1", busy: true });
+    let s = reduce(midTurn(), { t: "hello.ok", caps: { queue: true }, active: "s1", busy: true });
     s = reduce(s, { t: "active", id: "s1" });
     s = reduce(s, { t: "history", id: "s1", ok: true, items: [{ kind: "user", text: "status?" }] });
     // After a reconnect the bridge resends the reply from its start.
