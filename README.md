@@ -113,7 +113,7 @@ States: `list → session(idle) → recording → transcribing → review → id
 | **Model · models** | scroll models | **switch to that model** → list / `< Back` | back to list |
 | **Session · idle** | scroll chat history | **start recording** | back to list |
 | **Session · recording** | — | **stop → transcribe → review** | cancel recording → idle |
-| **Session · review** | ↓ = **redo** (discard, re-arm) | **send** to Hermes | back to list (discard) |
+| **Session · review** | ↓ = **redo** (discard, re-arm) | **send** to Hermes (**queue** it while Hermes is answering) | **send now** (stops the running turn and goes next) |
 
 The glasses list holds 20 rows, so a long session list is paged: the last row of a full page
 is `More: N older…`, and later pages start with `< Newer`.
@@ -141,8 +141,11 @@ the tap asks the bridge for it again rather than recording into it.
 
 ### Session screen
 
-A terminal-style stream: `>` your entries, `/` tool calls (`/ name` running, `/ name ✓`
-done), and plain wrapped lines for the assistant. The header shows the session title +
+A terminal-style stream of what you said (`>`) and what Hermes answered. Only each turn's
+answer is shown: tool calls and the narration Hermes writes between them ("let me check…")
+stay off the glasses, and the bar names the activity in plain words instead (`running code…`,
+`searching the web…`). Narration stays readable while a tool runs, until the answer starts.
+The header shows the session title +
 a connection dot (`●` connected / `◌` reconnecting). A bottom **agent-state bar** shows
 what's happening now:
 
@@ -154,8 +157,18 @@ what's happening now:
 | `🎤 recording…` | mic on (tap to stop) |
 | `transcribing…` | Whisper running on the Mac |
 | `tap = send · swipe↓ = redo` | transcript shown, awaiting confirm |
+| `tap = queue · 2 taps = now · swipe↓ = redo` | transcript shown while Hermes is still answering |
 | `thinking…` | turn sent, before first token |
-| `working… (<tool>)` | a tool is active |
+| `running code…`, `browsing…`, … | a tool is active (named by what it does) |
+| `… · 2 queued` | messages waiting to run after this turn |
+
+### Talking while Hermes answers
+
+You can record while a turn is running. At review, a **tap queues** the message: it shows as
+`> (queued) …` and runs when the current turn ends. A **double tap sends it now**: the running
+turn stops and your message goes next, ahead of anything queued. The bridge holds the queue
+(`hello.ok` → `caps.queue`), so it survives a reconnect; opening another chat drops it. With an
+older bridge a tap sends as before and Hermes's `busy_input_mode` decides.
 
 Chat history scrolls a line at a time. The body follows the newest text; swipe up and it
 holds an older stretch of the chat that the glasses scroll themselves (with their scrollbar),
@@ -168,8 +181,7 @@ Inside a session, **tap to start recording**; the mic captures PCM audio (16 kHz
 mono) and streams it as binary WebSocket frames to the bridge. **Tap again to stop** — the
 bridge transcribes via `faster-whisper` and returns the transcript. You **review** it inline
 as the next `>` line in the thread, then **tap to send** it to Hermes (or **swipe down to
-redo**). Assistant replies stream back as incremental deltas and interleave with one-line
-tool-call rows.
+redo**). Assistant replies stream back as incremental deltas.
 
 ## Packaging
 
