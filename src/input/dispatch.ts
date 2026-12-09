@@ -120,7 +120,9 @@ export function dispatch(s: AppState, g: Gesture, index?: number, shown?: ListSn
         effects: [{ kind: "send", frame: sessionsSwitch(id) }],
       };
     }
-    if (g === "click") return { state: { ...s, phase: "recording", scrollLine: null }, effects: [{ kind: "startMic" }] };
+    if (g === "click") {
+      return { state: { ...s, phase: "recording", scrollLine: null, recordingSince: Date.now() }, effects: [{ kind: "startMic" }] };
+    }
     if (g === "doubleClick") return { state: { ...s, screen: "list", phase: "idle", pending: null }, effects: [{ kind: "send", frame: sessionsList() }] };
     // The firmware scrolls the body itself and only reports a swipe at the top or
     // bottom edge; these move the window it scrolls (see ui/stream.ts).

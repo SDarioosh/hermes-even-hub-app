@@ -6,7 +6,8 @@ export interface SessionItem {
 }
 
 export type HistoryItem =
-  | { kind: "user"; text: string }
+  /** `queued`: app-side only, a message waiting behind the running turn. */
+  | { kind: "user"; text: string; queued?: boolean }
   | { kind: "tool"; name: string; label?: string; running: boolean; ok?: boolean }
   | { kind: "assistant"; text: string }
   | { kind: "banner"; text: string };

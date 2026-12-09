@@ -6,9 +6,12 @@ import {
   VIEWPORT_BYTE_BUDGET,
   byteLength,
   clampToBudget,
+  followStartLine,
+  replyStartLine,
   scrollDownLine,
   scrollUpLine,
   streamToText,
+  tailStartLine,
   threadWindow,
   wrapTextLines,
 } from "../src/ui/stream";
@@ -69,8 +72,10 @@ describe("measured wrapping", () => {
   });
 });
 
+// A long message with no reply yet, so following shows the last screenful (the first
+// line reads "> line 1"; the tests below never look at it).
 const numbered = (n: number): StreamItem[] =>
-  [{ kind: "assistant", text: Array.from({ length: n }, (_, i) => `line ${i + 1}`).join("\n") }];
+  [{ kind: "user", text: Array.from({ length: n }, (_, i) => `line ${i + 1}`).join("\n") }];
 const lineOf = (n: number) => `line ${n}`;
 
 describe("threadWindow", () => {
@@ -162,5 +167,65 @@ describe("the SDK's silent byte limit", () => {
     const out = clampToBudget(lines);
     expect(out).toContain("line 39");
     expect(out).not.toContain("line 0 ");
+  });
+});
+
+describe("a long reply reads from its first line", () => {
+  // "> q" (line 0), then a 40-line reply (lines 1–40).
+  const reply = (n: number): StreamItem[] => [
+    { kind: "user", text: "q" },
+    { kind: "assistant", text: Array.from({ length: n }, (_, i) => `line ${i + 1}`).join("\n") },
+  ];
+  const items = reply(40);
+  const total = 41;
+  const tail = total - THREAD_VIEWPORT_LINES;
+
+  it("following starts the window at the reply, scrollable down natively", () => {
+    expect(replyStartLine(items)).toBe(1);
+    expect(followStartLine(items)).toBe(1);
+    const w = threadWindow(items, null);
+    const shown = w.content.split("\n");
+    expect(shown[0]).toBe(lineOf(1));
+    expect(shown.length).toBeGreaterThan(THREAD_VIEWPORT_LINES);
+  });
+
+  it("a reply that fits under the question just shows the last screenful", () => {
+    const short: StreamItem[] = [{ kind: "user", text: "q" }, { kind: "assistant", text: "a\nb" }];
+    expect(followStartLine(short)).toBe(tailStartLine(3));
+  });
+
+  it("no reply yet (thinking, or a transcript under review): the last screenful", () => {
+    const asked: StreamItem[] = [...items, { kind: "user", text: "next?" }];
+    expect(replyStartLine(asked)).toBeNull();
+    expect(threadWindow(asked, null).startLine).toBe(tailStartLine(total + 1));
+  });
+
+  it("a queued message below the reply doesn't count as asked", () => {
+    const withQueued: StreamItem[] = [...items, { kind: "user", text: "later", queued: true }];
+    expect(replyStartLine(withQueued)).toBe(1);
+    expect(streamToText(withQueued).split("\n").at(-1)).toBe("> (queued) later");
+  });
+
+  it("swipe up from the reply's first line shows the question", () => {
+    expect(scrollUpLine(items, null)).toBe(0);
+  });
+
+  it("swipe down past the window's end keeps going, and holds the end instead of jumping back up", () => {
+    const long = reply(200);
+    const w = threadWindow(long, null);
+    expect(w.endLine).toBeLessThan(w.totalLines); // longer than the byte budget
+    expect(scrollDownLine(long, null)).toBe(w.endLine - THREAD_VIEWPORT_LINES + 1);
+    const end = tailStartLine(w.totalLines);
+    expect(scrollDownLine(long, end - 1)).toBe(end);
+    expect(scrollDownLine(long, end)).toBe(end);
+  });
+
+  it("swipe down when the reply window already reaches the end does nothing", () => {
+    expect(threadWindow(items, null).endLine).toBe(total);
+    expect(scrollDownLine(items, null)).toBeNull();
+  });
+
+  it("held at the end of the reply, the window is the last screenful", () => {
+    expect(threadWindow(items, tail).startLine).toBe(tail);
   });
 });

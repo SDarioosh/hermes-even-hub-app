@@ -34,15 +34,12 @@ export function quietThread(items: StreamItem[]): StreamItem[] {
   return out;
 }
 
-/** How a message waiting behind the running turn is marked in the thread. */
-export const QUEUED_PREFIX = "(queued) ";
-
 /**
  * The thread as drawn (before a transcript under review): the quiet thread, then the
  * messages queued to run after the current turn. Scrolling measures this same list.
  */
 export function threadItems(s: { stream: StreamItem[]; queued: string[] }): StreamItem[] {
-  const queued: StreamItem[] = s.queued.map((text) => ({ kind: "user", text: QUEUED_PREFIX + text }));
+  const queued: StreamItem[] = s.queued.map((text) => ({ kind: "user", text, queued: true }));
   return queued.length ? [...quietThread(s.stream), ...queued] : quietThread(s.stream);
 }
 

@@ -154,7 +154,7 @@ what's happening now:
 | `ready` | session open, awaiting your tap |
 | `ready · history` | scrolled up into older messages |
 | `offline · tap to reconnect` | no bridge connection; a tap reconnects now |
-| `🎤 recording…` | mic on (tap to stop) |
+| `● 0:07 recording · tap to stop` | mic on, with how long; it stops by itself at 2:00 (and is transcribed), saying so for the last 15 s |
 | `transcribing…` | Whisper running on the Mac |
 | `tap = send · swipe↓ = redo` | transcript shown, awaiting confirm |
 | `tap = queue · 2 taps = now · swipe↓ = redo` | transcript shown while Hermes is still answering |
@@ -170,10 +170,12 @@ turn stops and your message goes next, ahead of anything queued. The bridge hold
 (`hello.ok` → `caps.queue`), so it survives a reconnect; opening another chat drops it. With an
 older bridge a tap sends as before and Hermes's `busy_input_mode` decides.
 
-Chat history scrolls a line at a time. The body follows the newest text; swipe up and it
-holds an older stretch of the chat that the glasses scroll themselves (with their scrollbar),
-and each swipe past its top edge reaches back one more line. Swiping back down past the newest
-line returns to following. New reply text, or a tap to record, jumps back to the newest line.
+Chat history scrolls a line at a time. The body follows the newest text, and a reply longer
+than the screen is shown **from its first line**: the glasses scroll down through it themselves
+(with their scrollbar), and a swipe past the bottom of what they hold brings in the next line,
+down to the end, where it stays. Swipe up and it holds an older stretch of the chat (the bar
+adds `· history` once you are above the latest reply); each swipe past its top edge reaches
+back one more line. New reply text, or a tap to record, jumps back to following.
 
 ## Voice Input
 

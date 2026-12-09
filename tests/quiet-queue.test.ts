@@ -1,9 +1,9 @@
 import { describe, it, expect } from "vitest";
 import { getTextWidth } from "@evenrealities/pretext";
 import { dispatch } from "../src/input/dispatch";
-import { barText, reduce, type AppState, type StreamItem } from "../src/state/store";
+import { MAX_RECORDING_MS, barText, clock, reduce, type AppState, type StreamItem } from "../src/state/store";
 import { parseServer, textMsg } from "../src/protocol";
-import { QUEUED_PREFIX, activityLabel, quietThread, threadItems } from "../src/ui/quiet";
+import { activityLabel, quietThread, threadItems } from "../src/ui/quiet";
 import { streamToText } from "../src/ui/stream";
 import { statusText } from "../src/ui/views";
 import { online } from "./helpers";
@@ -41,7 +41,8 @@ describe("quiet thread: the answer, not the working", () => {
 
   it("shows queued messages after the thread, marked", () => {
     const items = threadItems({ stream: [user("q"), said("a")], queued: ["next one"] });
-    expect(items[items.length - 1]).toEqual(user(`${QUEUED_PREFIX}next one`));
+    expect(items[items.length - 1]).toEqual({ kind: "user", text: "next one", queued: true });
+    expect(streamToText(items).split("\n").at(-1)).toBe("> (queued) next one");
   });
 });
 
@@ -150,5 +151,42 @@ describe("queue frames", () => {
     const r = dispatch(s, "click", 1, { ids: [null, "x"] });
     expect(r.state.screen).toBe("session");
     expect(r.state.queued).toEqual([]);
+  });
+});
+
+describe("long replies in the status bar", () => {
+  const reply: StreamItem[] = [user("q"), said(Array.from({ length: 40 }, (_, i) => `line ${i + 1}`).join("\n"))];
+  const s: AppState = { ...online(), screen: "session", phase: "idle", stream: reply };
+  it("scrolling inside the latest reply is not 'history'", () => {
+    expect(statusText({ ...s, scrollLine: 10 })).toBe("ready");
+  });
+  it("scrolling above it is", () => {
+    expect(statusText({ ...s, scrollLine: 0 })).toBe("ready · history");
+  });
+});
+
+describe("recording timer", () => {
+  const t0 = 1_000_000;
+  const rec = (since: number): AppState => ({ ...online(), screen: "session", phase: "recording", recordingSince: since });
+  it("counts up while recording", () => {
+    expect(barText(rec(t0), t0 + 7_400)).toBe("● 0:07 recording · tap to stop");
+    expect(barText(rec(t0), t0 + 65_000)).toBe("● 1:05 recording · tap to stop");
+  });
+  it("says when it will stop near the limit, and never shows past it", () => {
+    expect(MAX_RECORDING_MS).toBe(120_000);
+    expect(barText(rec(t0), t0 + 110_000)).toBe("● 1:50 · stops at 2:00 · tap to stop");
+    expect(barText(rec(t0), t0 + 125_000)).toBe("● 2:00 · stops at 2:00 · tap to stop");
+    expect(getTextWidth(barText(rec(t0), t0 + 110_000))).toBeLessThanOrEqual(568);
+  });
+  it("a tap that starts recording starts the clock", () => {
+    const before = Date.now();
+    const r = dispatch({ ...online(), screen: "session", phase: "idle", sessions: { items: [], active: "s1" } }, "click");
+    expect(r.state.phase).toBe("recording");
+    expect(r.state.recordingSince).toBeGreaterThanOrEqual(before);
+  });
+  it("clock formats m:ss", () => {
+    expect(clock(0)).toBe("0:00");
+    expect(clock(59_999)).toBe("0:59");
+    expect(clock(600_000)).toBe("10:00");
   });
 });
