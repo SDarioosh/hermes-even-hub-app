@@ -1,7 +1,7 @@
 {
   "name": "hermes-even-hub-app",
   "private": true,
-  "version": "0.5.0",
+  "version": "0.6.0",
   "type": "module",
   "description": "Even Realities G2 glasses app (Even Hub WebView) — the client half of the G2 × Hermes bridge",
   "license": "MIT",
