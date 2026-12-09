@@ -54,7 +54,8 @@ manifest.permissions.find((p) => p.name === "network").whitelist = whitelist;
 writeFileSync("app.local.json", `${JSON.stringify(manifest, null, 2)}\n`);
 console.log(`network whitelist: ${whitelist.join(", ")}`);
 
-const run = (cmd, args) => execFileSync(cmd, args, { stdio: "inherit" });
+// On Windows npx and npm are .cmd shims, which Node only starts through a shell.
+const run = (cmd, args) => execFileSync(cmd, args, { stdio: "inherit", shell: process.platform === "win32" });
 run("npm", ["run", "build"]);
 run("npx", ["evenhub", "pack", "app.local.json", "dist", "-o", "hermes.ehpk"]);
 console.log("Built hermes.ehpk");
