@@ -32,6 +32,8 @@ export interface ListView {
 
 /** The id of the "Model: …" row in a ListView; no session id can be this. */
 export const MODEL_ROW_ID = "\u0000model";
+/** The id of the "Profile: …" row in a ListView (bridge caps.profiles). */
+export const PROFILE_ROW_ID = "\u0000profile";
 // ASCII: the glasses font has no arrow glyphs and drops them silently.
 export const BACK_ROW = "< Back";
 
@@ -59,6 +61,10 @@ export function buildListView(s: AppState, nowSeconds?: number): ListView {
   const head = s.modelsSupported
     ? { rows: [first.row, modelRowText(s)], ids: [first.id, MODEL_ROW_ID] as (string | null)[] }
     : { rows: [first.row], ids: [first.id] as (string | null)[] };
+  if (s.profilesSupported) {
+    head.rows.push(profileRowText(s));
+    head.ids.push(PROFILE_ROW_ID);
+  }
   // Each project opens its own chat list, where a new chat starts in the project's folder.
   for (const p of s.projects) {
     head.rows.push(projectRowText(p));
@@ -135,12 +141,30 @@ export function modelRowText(s: AppState): string {
   return fitRow(`Model: ${current || "…"}${failed}`);
 }
 
+export function profileRowText(s: AppState): string {
+  if (s.profiles.switching) return fitRow("Profile: switching…");
+  const failed = s.profiles.failed ? " · not switched" : "";
+  return fitRow(`Profile: ${s.profiles.current}${failed}`);
+}
+
+/** The profile picker: Back, then one row per profile (the current one marked). */
+function buildProfilesView(s: AppState): ListView {
+  const p = s.profiles;
+  if (!p.loaded) return { rows: [BACK_ROW, "loading profiles…"], ids: [null, null] };
+  if (p.items.length === 0) return { rows: [BACK_ROW, "no profiles available"], ids: [null, null] };
+  return {
+    rows: [BACK_ROW, ...p.items.map((x) => fitRow(x.name, x.current ? "● " : "  "))],
+    ids: [null, ...p.items.map((x) => x.name)],
+  };
+}
+
 /**
  * The model picker's two levels, as list rows. Row 0 is always Back; `ids[i]` is
  * the provider slug (providers screen) or model id (models screen) for row `i`,
  * or null for a row that does nothing (Back, loading, a note).
  */
 export function buildPickerView(s: AppState): ListView {
+  if (s.screen === "profiles") return buildProfilesView(s);
   const m = s.models;
   if (!m.loaded) return { rows: [BACK_ROW, "loading models…"], ids: [null, null] };
   if (s.screen === "models") {
@@ -170,7 +194,7 @@ export function buildPickerView(s: AppState): ListView {
 
 /** Screens drawn as a native list (and resolved through a ListView snapshot). */
 export function isListScreen(s: AppState): boolean {
-  return s.screen === "list" || s.screen === "providers" || s.screen === "models" || s.screen === "project";
+  return s.screen === "list" || s.screen === "providers" || s.screen === "models" || s.screen === "profiles" || s.screen === "project";
 }
 
 export function buildScreenView(s: AppState, nowSeconds?: number): ListView {
