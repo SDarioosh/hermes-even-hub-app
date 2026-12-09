@@ -36,6 +36,10 @@ export const MODEL_ROW_ID = "\u0000model";
 export const BACK_ROW = "< Back";
 
 export const MORE_ROW_ID = "\u0000more";
+/** A project row's id is the project id behind this prefix (no session id starts with NUL). */
+export const PROJECT_ROW_PREFIX = "\u0000project:";
+/** The project screen's "new chat in this project" row. */
+export const NEW_IN_PROJECT_ROW_ID = "\u0000newInProject";
 /** Row 0 of the session list while offline: a tap reconnects now. */
 export const OFFLINE_ROW_ID = "\u0000offline";
 export const NEWER_ROW_ID = "\u0000newer";
@@ -55,6 +59,11 @@ export function buildListView(s: AppState, nowSeconds?: number): ListView {
   const head = s.modelsSupported
     ? { rows: [first.row, modelRowText(s)], ids: [first.id, MODEL_ROW_ID] as (string | null)[] }
     : { rows: [first.row], ids: [first.id] as (string | null)[] };
+  // Each project opens its own chat list, where a new chat starts in the project's folder.
+  for (const p of s.projects) {
+    head.rows.push(projectRowText(p));
+    head.ids.push(PROJECT_ROW_PREFIX + p.id);
+  }
   const page = listPageSlice(sessionIds.length, head.rows.length, s.listPage);
   const rows = page.page === 0 ? [...head.rows] : [NEWER_ROW];
   const ids: (string | null)[] = page.page === 0 ? [...head.ids] : [NEWER_ROW_ID];
@@ -86,6 +95,37 @@ export function listPageSlice(total: number, headRows: number, requested: number
   }
   const page = Math.max(0, Math.min(requested, bounds.length - 1));
   return { page, ...bounds[page] };
+}
+
+export function projectRowText(p: { name: string; count: number }): string {
+  return fitRow(`${p.name} · ${p.count} ${p.count === 1 ? "chat" : "chats"}`, "# ");
+}
+
+/** The project id a list row stands for, or null. */
+export function rowProject(id: string | null | undefined): string | null {
+  return id?.startsWith(PROJECT_ROW_PREFIX) ? id.slice(PROJECT_ROW_PREFIX.length) : null;
+}
+
+/**
+ * One project's chats: Back, "＋ New chat in <project>", then its chats newest first, paged
+ * like the session list (later pages start with "< Newer").
+ */
+export function buildProjectView(s: AppState, nowSeconds?: number): ListView {
+  const project = s.projects.find((p) => p.id === s.projectOpen);
+  if (!project) return { rows: [BACK_ROW], ids: [null] };
+  const inProject = s.sessions.items.filter((i) => i.project === project.id);
+  const [, ...sessionRows] = sessionListRows(inProject, s.sessions.active, nowSeconds);
+  const sessionIds = orderedSessions(inProject).map((i) => i.id);
+  const page = listPageSlice(sessionIds.length, 2, s.projectPage);
+  const rows = page.page === 0 ? [BACK_ROW, fitRow(`New chat in ${project.name}`, "＋ ")] : [NEWER_ROW];
+  const ids: (string | null)[] = page.page === 0 ? [null, NEW_IN_PROJECT_ROW_ID] : [NEWER_ROW_ID];
+  rows.push(...sessionRows.slice(page.start, page.end));
+  ids.push(...sessionIds.slice(page.start, page.end));
+  if (page.end < sessionIds.length) {
+    rows.push(`More: ${sessionIds.length - page.end} older…`);
+    ids.push(MORE_ROW_ID);
+  }
+  return { rows, ids, page: page.page };
 }
 
 export function modelRowText(s: AppState): string {
@@ -130,11 +170,13 @@ export function buildPickerView(s: AppState): ListView {
 
 /** Screens drawn as a native list (and resolved through a ListView snapshot). */
 export function isListScreen(s: AppState): boolean {
-  return s.screen === "list" || s.screen === "providers" || s.screen === "models";
+  return s.screen === "list" || s.screen === "providers" || s.screen === "models" || s.screen === "project";
 }
 
 export function buildScreenView(s: AppState, nowSeconds?: number): ListView {
-  return s.screen === "list" ? buildListView(s, nowSeconds) : buildPickerView(s);
+  if (s.screen === "list") return buildListView(s, nowSeconds);
+  if (s.screen === "project") return buildProjectView(s, nowSeconds);
+  return buildPickerView(s);
 }
 
 export function listRows(s: AppState, nowSeconds?: number): string[] {

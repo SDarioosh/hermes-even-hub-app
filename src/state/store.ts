@@ -1,4 +1,4 @@
-import { toPrompt, type CurrentModel, type HistoryItem, type ModelProvider, type Prompt, type ServerMsg, type SessionItem } from "../protocol";
+import { toPrompt, type CurrentModel, type HistoryItem, type ModelProvider, type ProjectItem, type Prompt, type ServerMsg, type SessionItem } from "../protocol";
 import { activityLabel, threadItems } from "../ui/quiet";
 import { tailStartLine, threadLines } from "../ui/stream";
 
@@ -6,7 +6,7 @@ import { tailStartLine, threadLines } from "../ui/stream";
  * `providers` and `models` are the two levels of the model picker. `prompt` is the card for
  * the oldest prompt Hermes is waiting on; `promptText` shows that card's whole text.
  */
-export type Screen = "list" | "session" | "providers" | "models" | "prompt" | "promptText";
+export type Screen = "list" | "session" | "providers" | "models" | "prompt" | "promptText" | "project";
 export type Phase = "idle" | "recording" | "transcribing" | "review";
 export type Turn = "idle" | "thinking" | "working";
 
@@ -52,6 +52,12 @@ export interface AppState {
   answering: string | null;
   /** When the prompt card appeared (ms epoch): taps right after it are ignored. */
   promptSince: number;
+  /** Hermes's projects, most recently used first (bridge caps.projects); empty without them. */
+  projects: ProjectItem[];
+  /** The project whose chats the `project` screen lists. */
+  projectOpen: string | null;
+  /** Page of that project's chat list. */
+  projectPage: number;
 }
 
 /** Shown once on connecting to a bridge that predates the queue (Hermes not restarted). */
@@ -112,6 +118,9 @@ export function initialState(): AppState {
     promptRead: null,
     answering: null,
     promptSince: 0,
+    projects: [],
+    projectOpen: null,
+    projectPage: 0,
   };
 }
 
@@ -266,15 +275,24 @@ export function reduce(s: AppState, m: ServerMsg): AppState {
       return { ...s, models: { ...s.models, switching: false, note: m.text, failed: m.ok ? s.models.failed : m.text } };
     case "ping":
       return s;
-    case "sessions":
+    case "sessions": {
+      const projects = Array.isArray(m.projects)
+        ? m.projects.filter((p): p is ProjectItem => !!p && typeof p.id === "string" && typeof p.name === "string")
+          .map((p) => ({ id: p.id, name: p.name, count: typeof p.count === "number" ? p.count : 0 }))
+        : [];
+      // A project that is gone takes its screen with it.
+      const gone = s.screen === "project" && !projects.some((p) => p.id === s.projectOpen);
       return {
         ...s,
+        projects,
+        ...(gone ? { screen: "list" as const, projectOpen: null } : {}),
         sessionsLoaded: true,
         sessions: {
           items: m.items,
           active: isHistoryLoading(s) ? s.sessions.active : m.active,
         },
       };
+    }
     case "active":
       return {
         ...s,

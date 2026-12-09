@@ -6,7 +6,7 @@ import { modelSet, modelsList, promptReply, sessionsNew, sessionsSwitch, stopMsg
 import { MENU } from "../ui/render";
 import { READ_ROW_ID, SPEAK_ROW_ID, SKIP_CHOICE, rowChoice } from "../ui/prompt";
 import { scrollDownLine, scrollUpLine } from "../ui/stream";
-import { MODEL_ROW_ID, MORE_ROW_ID, NEWER_ROW_ID, OFFLINE_ROW_ID, buildListView } from "../ui/views";
+import { MODEL_ROW_ID, MORE_ROW_ID, NEWER_ROW_ID, NEW_IN_PROJECT_ROW_ID, OFFLINE_ROW_ID, buildListView, buildProjectView, rowProject } from "../ui/views";
 import { threadItems } from "../ui/quiet";
 
 export type Gesture = "click" | "doubleClick" | "scrollUp" | "scrollDown";
@@ -96,6 +96,26 @@ function dispatchPicker(s: AppState, g: Gesture, index?: number, shown?: ListSna
   };
 }
 
+/** One project's chat list: open a chat, start one in the project, page, or go back. */
+function dispatchProject(s: AppState, g: Gesture, index?: number, shown?: ListSnapshot): DispatchResult {
+  const back: DispatchResult = { state: { ...s, screen: "list", projectOpen: null }, effects: [] };
+  if (g === "doubleClick") return back;
+  if (g !== "click") return { state: s, effects: [] };
+  const view = shown ?? buildProjectView(s);
+  const i = index ?? 0;
+  const id = view.ids[i] ?? null;
+  if (id === MORE_ROW_ID || id === NEWER_ROW_ID) {
+    const from = view.page ?? s.projectPage;
+    return { state: { ...s, projectPage: Math.max(0, from + (id === MORE_ROW_ID ? 1 : -1)) }, effects: [] };
+  }
+  if (i === 0 || !id) return back;
+  if (id === NEW_IN_PROJECT_ROW_ID) {
+    if (!isConnected(s) || !s.projectOpen) return reconnect(s);
+    return { state: enterSession(s, null), effects: [{ kind: "send", frame: sessionsNew(undefined, s.projectOpen) }] };
+  }
+  return { state: enterSession(s, id), effects: [{ kind: "send", frame: sessionsSwitch(id) }] };
+}
+
 /**
  * The prompt card. A tap answers with the selected row (or opens the whole text, or starts a
  * spoken answer); a double tap goes back to the chat and leaves the prompt waiting.
@@ -174,6 +194,7 @@ export function dispatch(s: AppState, g: Gesture, index?: number, shown?: ListSn
   // in, so a notice raised there (an out-of-date bridge, on connecting) waits for the chat.
   if (s.notice && s.screen === "session") s = { ...s, notice: "" };
   if (s.screen === "providers" || s.screen === "models") return dispatchPicker(s, g, index, shown);
+  if (s.screen === "project") return dispatchProject(s, g, index, shown);
   if (s.screen === "prompt" || s.screen === "promptText") return dispatchPrompt(s, g, index, shown);
   if (s.screen === "list") {
     if (!s.sessionsLoaded) {
@@ -194,6 +215,8 @@ export function dispatch(s: AppState, g: Gesture, index?: number, shown?: ListSn
         const page = Math.max(0, from + (id === MORE_ROW_ID ? 1 : -1));
         return { state: { ...s, listPage: page }, effects: [] };
       }
+      const project = rowProject(id);
+      if (project) return { state: { ...s, screen: "project", projectOpen: project, projectPage: 0 }, effects: [] };
       if (id === MODEL_ROW_ID) {
         if (s.models.switching) return { state: s, effects: [] };
         return {

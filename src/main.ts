@@ -387,7 +387,7 @@ async function boot(): Promise<void> {
 
 /** Which page of a paged list (sessions, or a provider's models) is shown. */
 function pageKey(s: AppState): string {
-  return `${s.listPage}:${s.modelsPage}`;
+  return `${s.listPage}:${s.modelsPage}:${s.projectOpen}:${s.projectPage}`;
 }
 
 function profileIsReady(profile: ConnectionProfile | null): profile is ConnectionProfile {
