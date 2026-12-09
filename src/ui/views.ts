@@ -130,7 +130,7 @@ export function buildPickerView(s: AppState): ListView {
 
 /** Screens drawn as a native list (and resolved through a ListView snapshot). */
 export function isListScreen(s: AppState): boolean {
-  return s.screen !== "session";
+  return s.screen === "list" || s.screen === "providers" || s.screen === "models";
 }
 
 export function buildScreenView(s: AppState, nowSeconds?: number): ListView {

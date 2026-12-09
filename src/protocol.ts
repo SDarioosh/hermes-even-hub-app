@@ -25,8 +25,25 @@ export interface CurrentModel {
   provider: string;
 }
 
+/** One row of a prompt card: `id` is what `prompt.reply` sends back. */
+export interface PromptChoice { id: string; label: string }
+
+/**
+ * Hermes is waiting on the wearer (bridge caps.prompts). `approval`: a command needs an OK,
+ * `text` is the command. `clarify`: `title` is the question; `other` takes a spoken answer.
+ */
+export interface Prompt {
+  id: string;
+  kind: "approval" | "clarify";
+  title: string;
+  text: string;
+  choices: PromptChoice[];
+  other?: boolean;
+  skip?: boolean;
+}
+
 export type ServerMsg =
-  | { t: "hello.ok"; caps: Record<string, unknown>; active: string | null; busy?: boolean; queued?: string[] }
+  | { t: "hello.ok"; caps: Record<string, unknown>; active: string | null; busy?: boolean; queued?: string[]; prompts?: Prompt[] }
   | { t: "sessions"; items: SessionItem[]; active: string | null }
   | { t: "active"; id: string }
   | { t: "history"; id: string; items: HistoryItem[]; ok?: boolean }
@@ -42,6 +59,8 @@ export type ServerMsg =
   | { t: "turn.start"; text: string }
   | { t: "models"; current: CurrentModel; providers: ModelProvider[]; note?: string }
   | { t: "model"; ok: boolean; text: string }
+  | ({ t: "prompt" } & Prompt)
+  | { t: "prompt.done"; id: string }
   | { t: "ping" }
   | { t: "error"; msg: string };
 
@@ -60,12 +79,21 @@ const SERVER_TYPES = new Set([
   "turn.start",
   "models",
   "model",
+  "prompt",
+  "prompt.done",
   "ping",
   "error",
 ]);
 
+/** What this app can draw, so the bridge knows to send prompt cards. */
+export const CLIENT_CAPS = { prompts: true } as const;
+
 export const hello = (token: string, device: string) =>
-  JSON.stringify({ t: "hello", token, device });
+  JSON.stringify({ t: "hello", token, device, caps: CLIENT_CAPS });
+
+/** Answer a prompt card: a row's id, or a spoken answer to a question. */
+export const promptReply = (id: string, answer: { choice: string } | { text: string }) =>
+  JSON.stringify({ t: "prompt.reply", id, ...answer });
 
 export const sessionsList = () => JSON.stringify({ t: "sessions.list" });
 
@@ -93,6 +121,24 @@ export const modelSet = (provider: string, model: string) =>
 
 export const audioStart = () => JSON.stringify({ t: "audio.start" });
 export const audioStop = () => JSON.stringify({ t: "audio.stop" });
+
+/** A prompt from the wire, or null when it is malformed (it would be unanswerable). */
+export function toPrompt(p: unknown): Prompt | null {
+  if (!p || typeof p !== "object") return null;
+  const o = p as Record<string, unknown>;
+  if (typeof o.id !== "string" || !o.id || (o.kind !== "approval" && o.kind !== "clarify")) return null;
+  const choices = Array.isArray(o.choices)
+    ? o.choices.filter((c): c is PromptChoice => !!c && typeof c.id === "string" && typeof c.label === "string")
+    : [];
+  return {
+    id: o.id, kind: o.kind,
+    title: typeof o.title === "string" ? o.title : "",
+    text: typeof o.text === "string" ? o.text : "",
+    choices,
+    other: o.other === true || undefined,
+    skip: o.skip === true || undefined,
+  };
+}
 
 export function parseServer(raw: string): ServerMsg {
   const m = JSON.parse(raw);

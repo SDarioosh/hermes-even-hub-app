@@ -2,14 +2,32 @@ import {
   CreateStartUpPageContainer, RebuildPageContainer,
   ListContainerProperty, ListItemContainerProperty,
   TextContainerProperty, TextContainerUpgrade,
+  MenuContainerProperty, MenuItemProperty,
 } from "@evenrealities/even_hub_sdk";
+import { PROMPT_LIST_BOX, PROMPT_TEXT_BOX } from "./prompt";
 import type { EvenAppBridge } from "@evenrealities/even_hub_sdk";
 
-export const IDS = { header: 1, body: 2, status: 3, list: 4, dot: 5 } as const;
+export const IDS = { header: 1, body: 2, status: 3, list: 4, dot: 5, prompt: 6 } as const;
 export const NAMES: Record<number, string> = {
   [IDS.header]: "header", [IDS.body]: "body", [IDS.status]: "status",
-  [IDS.list]: "list", [IDS.dot]: "dot",
+  [IDS.list]: "list", [IDS.dot]: "dot", [IDS.prompt]: "prompt",
 };
+
+/**
+ * The chat's contextual menu (the glasses' own menu gesture opens it). Everything in it can
+ * also be done with taps, so a host without menus loses nothing. Ids are what
+ * `menuItemClickEvent.itemID` reports.
+ */
+export const MENU = { stop: 1, newChat: 2, chats: 3, model: 4 } as const;
+const MENU_ITEMS: [number, string][] = [
+  [MENU.stop, "Stop Hermes"],
+  [MENU.newChat, "New chat"],
+  [MENU.chats, "All chats"],
+  [MENU.model, "Change model"],
+];
+
+/** The status bar is dimmer than the thread (brightness 0..4, default 4), so it reads as chrome. */
+export const STATUS_BRIGHTNESS = 2;
 
 // The 4 chat text containers (header, dot, body, status), shared by showSessionPage.
 // createStartUpPageContainer is one-shot, so the startup page is the list;
@@ -19,7 +37,7 @@ function chatTextObjects(): TextContainerProperty[] {
     new TextContainerProperty({ containerID: IDS.header, containerName: "header", xPosition: 0,   yPosition: 0,   width: 540, height: 40,  paddingLength: 4, content: "Hermes" }),
     new TextContainerProperty({ containerID: IDS.dot,    containerName: "dot",    xPosition: 540, yPosition: 0,   width: 36,  height: 40,  paddingLength: 4, content: "◌" }),
     new TextContainerProperty({ containerID: IDS.body,   containerName: "body",   xPosition: 0,   yPosition: 44,  width: 576, height: 200, paddingLength: 4, content: "", isEventCapture: 1 }),
-    new TextContainerProperty({ containerID: IDS.status, containerName: "status", xPosition: 0,   yPosition: 248, width: 576, height: 36,  paddingLength: 4, content: "connecting…" }),
+    new TextContainerProperty({ containerID: IDS.status, containerName: "status", xPosition: 0,   yPosition: 248, width: 576, height: 36,  paddingLength: 4, content: "connecting…", textColor: STATUS_BRIGHTNESS }),
   ];
 }
 
@@ -42,12 +60,58 @@ function loadingTextObject(content = "loading sessions...\nconnecting bridge"): 
 // Session page: the four text containers (header / dot / body / status), reused for
 // every session render. createStartUpPageContainer is one-shot, so re-entering a
 // session uses rebuildPageContainer; renderSession() then fills content in-place.
-export async function showSessionPage(bridge: EvenAppBridge): Promise<void> {
+export async function showSessionPage(bridge: EvenAppBridge, withMenu = true): Promise<void> {
+  forgetShownText(bridge);
+  const plain = { containerTotalNum: 4, textObject: chatTextObjects() };
+  if (withMenu && menusWork !== false) {
+    const menuObject = new MenuContainerProperty({
+      menuItems: MENU_ITEMS.map(([itemID, itemName]) => new MenuItemProperty({ itemID, itemName })),
+    });
+    const ok = await bridge.rebuildPageContainer(new RebuildPageContainer({ ...plain, menuObject }));
+    if (ok !== false) { menusWork = true; return; }
+    // An Even app that predates menus (or text brightness) may refuse the page: never lose the
+    // chat over its extras.
+    menusWork = false;
+  }
+  const ok = await bridge.rebuildPageContainer(new RebuildPageContainer(plain));
+  if (ok === false) {
+    await bridge.rebuildPageContainer(new RebuildPageContainer({
+      containerTotalNum: 4,
+      textObject: chatTextObjects().map((t) => new TextContainerProperty({ ...t, textColor: undefined })),
+    }));
+  }
+}
+
+/** Whether this host accepted a page with a menu (null: not tried yet). */
+let menusWork: boolean | null = null;
+
+/**
+ * The prompt card: the prompt's text above its answers. The list takes the gestures; the text
+ * box only shows what fits (prompt.ts offers the rest through "Read all").
+ */
+export async function showPromptPage(bridge: EvenAppBridge, text: string, rows: string[]): Promise<void> {
   forgetShownText(bridge);
   await bridge.rebuildPageContainer(new RebuildPageContainer({
-    containerTotalNum: 4,
-    textObject: chatTextObjects(),
+    containerTotalNum: 2,
+    textObject: [new TextContainerProperty({
+      containerID: IDS.prompt, containerName: "prompt", xPosition: 0, yPosition: PROMPT_TEXT_BOX.y,
+      width: 576, height: PROMPT_TEXT_BOX.height, paddingLength: PROMPT_TEXT_BOX.padding, content: text,
+    })],
+    listObject: [new ListContainerProperty({
+      containerID: IDS.list, containerName: "list",
+      xPosition: 0, yPosition: PROMPT_LIST_BOX.y, width: 576, height: PROMPT_LIST_BOX.height,
+      isEventCapture: 1,
+      itemContainer: new ListItemContainerProperty({
+        itemCount: Math.max(1, rows.length), itemWidth: 0, isItemSelectBorderEn: 1,
+        itemName: rows.length ? rows : ["(no answers)"],
+      }),
+    })],
   }));
+}
+
+/** The prompt's whole text on its own page, scrolled natively; a tap goes back to the card. */
+export async function showPromptTextPage(bridge: EvenAppBridge, text: string): Promise<void> {
+  await showLoadingPage(bridge, text);
 }
 
 function listContainer(rows: string[]): ListContainerProperty[] {

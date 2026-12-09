@@ -41,7 +41,7 @@ describe("BridgeClient", () => {
     FakeWS.last!.onopen!();
 
     expect(FakeWS.last!.url).toBe("wss://node.tailnet.ts.net:8443");
-    expect(JSON.parse(String(FakeWS.last!.sent[0]))).toEqual({ t: "hello", token: "tok", device: "g2" });
+    expect(JSON.parse(String(FakeWS.last!.sent[0]))).toEqual({ t: "hello", token: "tok", device: "g2", caps: { prompts: true } });
     FakeWS.last!.onmessage!({ data: JSON.stringify({ t: "active", id: "s1" }) });
     await Promise.resolve();
     expect(msgs).toEqual([{ t: "active", id: "s1" }]);
