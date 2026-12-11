@@ -147,15 +147,14 @@ function dispatchPrompt(s: AppState, g: Gesture, index?: number, shown?: ListSna
   if (s.screen === "promptText") {
     // A long text is read page by page: a tap turns the page (a swipe past a page's edge does
     // too), and the tap on the last page goes back to the answers. A double tap goes back
-    // at once. Having reached the last page counts as read.
+    // at once. Reading it is optional: the answers never wait for it.
     const last = promptPages(p).length - 1;
     if (g === "scrollDown" || (g === "click" && s.promptPage < last)) {
       return s.promptPage < last ? { state: { ...s, promptPage: s.promptPage + 1 }, effects: [] } : { state: s, effects: [] };
     }
     if (g === "scrollUp") return s.promptPage > 0 ? { state: { ...s, promptPage: s.promptPage - 1 }, effects: [] } : { state: s, effects: [] };
     if (g === "click" || g === "doubleClick") {
-      const read = s.promptRead === p.id || s.promptPage >= last;
-      return { state: { ...s, screen: "prompt", promptRead: read ? p.id : s.promptRead, promptSince: Date.now() }, effects: [] };
+      return { state: { ...s, screen: "prompt", promptSince: Date.now() }, effects: [] };
     }
     return { state: s, effects: [] };
   }

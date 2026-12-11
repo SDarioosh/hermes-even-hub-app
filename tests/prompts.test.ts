@@ -97,10 +97,10 @@ describe("prompts: the card", () => {
     expect(v.rows).toEqual(["Allow once", "Allow for this chat", "Always allow", "Deny"]);
   });
 
-  it("a command too long for the card offers only Deny until it was read in full", () => {
+  it("a command too long for the card offers every answer at once, plus Read all", () => {
     const long = { ...APPROVAL, text: Array.from({ length: 12 }, (_, i) => `step ${i}: cp -r a b`).join("\n") };
     let s = reduce(inChat(), { t: "prompt", ...long });
-    expect(buildPromptView(s)!.rows).toEqual([READ_ROW, "Deny"]);
+    expect(buildPromptView(s)!.rows).toEqual([READ_ROW, "Allow once", "Allow for this chat", "Always allow", "Deny"]);
     s = dispatch(settled(s), "click", 0, shown(s)).state;
     expect(s.screen).toBe("promptText");
     expect(promptFullText(s)).toContain("step 11: cp -r a b");
@@ -109,17 +109,19 @@ describe("prompts: the card", () => {
     expect(buildPromptView(s)!.rows).toEqual([READ_ROW, "Allow once", "Allow for this chat", "Always allow", "Deny"]);
   });
 
-  it("a command of many screens is read page by page, then can be allowed", () => {
+  it("a command of many screens can be read page by page, but allowing never waits for it", () => {
     const huge = { ...APPROVAL, text: Array.from({ length: 120 }, (_, i) => `step ${i}: cp -r source/dir destination/dir`).join("\n") };
     let s = reduce(inChat(), { t: "prompt", ...huge });
-    expect(buildPromptView(s)!.rows).toEqual([READ_ROW, "Deny"]);
+    expect(buildPromptView(s)!.rows).toEqual([READ_ROW, "Allow once", "Allow for this chat", "Always allow", "Deny"]);
     s = dispatch(settled(s), "click", 0, shown(s)).state;
     const pages = promptPages(currentPrompt(s)!);
     expect(pages.length).toBeGreaterThan(2);
     expect(promptFullText(s)).toContain("step 0:");
     expect(promptFullText(s)).toContain(`1/${pages.length}`);
-    // a double tap leaves at once, without unlocking
-    expect(buildPromptView(dispatch(s, "doubleClick").state)!.rows).toEqual([READ_ROW, "Deny"]);
+    // a double tap leaves at once, and the answers are still all there
+    const left = dispatch(s, "doubleClick").state;
+    expect(left.screen).toBe("prompt");
+    expect(buildPromptView(left)!.rows).toEqual([READ_ROW, "Allow once", "Allow for this chat", "Always allow", "Deny"]);
     // swipe up on the first page stays; taps turn the pages to the last one
     expect(dispatch(s, "scrollUp").state.promptPage).toBe(0);
     for (let i = 1; i < pages.length; i++) {

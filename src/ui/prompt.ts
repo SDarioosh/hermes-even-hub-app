@@ -92,21 +92,17 @@ export function buildPromptView(s: AppState): PromptView | null {
   const p = currentPrompt(s);
   if (!p) return null;
   const card = cardText(p);
-  const read = card.whole || s.promptRead === p.id;
   const rows: string[] = [];
   const ids: string[] = [];
   const add = (row: string, id: string): void => { rows.push(fitRow(row)); ids.push(id); };
   if (!card.whole) add(READ_ROW, READ_ROW_ID);
-  // Nobody approves a command they could not read: until the whole command has been paged
-  // through to its end, an approval offers Deny only.
-  const readable = read;
+  // Reading the whole command is optional: the answers are always offered, "Read all" first.
   for (const c of p.choices) {
-    if (p.kind === "approval" && c.id !== "deny" && !readable) continue;
     add(c.label, choiceRowId(c.id));
   }
   if (p.kind === "clarify" && p.other) add(SPEAK_ROW, SPEAK_ROW_ID);
   if (p.kind === "clarify" && p.skip) add(SKIP_ROW, choiceRowId(SKIP_CHOICE));
-  return { key: `${p.id}:${readable ? "read" : "unread"}:${rows.join("|")}`, text: card.text, rows: rows.slice(0, 20), ids: ids.slice(0, 20) };
+  return { key: `${p.id}:${rows.join("|")}`, text: card.text, rows: rows.slice(0, 20), ids: ids.slice(0, 20) };
 }
 
 /** The whole-text page the wearer is on: a page of the prompt and a footer saying what a gesture does. */
