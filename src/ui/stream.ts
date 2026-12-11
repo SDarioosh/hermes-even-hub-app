@@ -226,18 +226,50 @@ export function clampToBudget(lines: string[], maxBytes = VIEWPORT_BYTE_BUDGET):
 
 
 
-/** The held window: keep lines from the FRONT (the window's top) while they fit the budget. */
-function fillFromFront(lines: string[], maxBytes = VIEWPORT_BYTE_BUDGET): { content: string; count: number } {
+/**
+ * How much of the thread a held window may carry, in characters. The documented limit of one
+ * text container's content is 2000 characters; beyond it the firmware's behaviour is unknown.
+ */
+export const THREAD_LOAD_CHARS = 2000;
+
+/**
+ * The held window: keep lines from the FRONT (the window's top) while they fit the load cap.
+ * It is sent in several pieces (see `splitForUpload`), so only each line has to fit one.
+ */
+function fillFromFront(lines: string[], maxChars = THREAD_LOAD_CHARS): { content: string; count: number } {
   const kept: string[] = [];
-  let bytes = 0;
+  let chars = 0;
   for (const line of lines) {
-    const capped = clampLineBytes(line, maxBytes);
-    const cost = byteLength(capped) + (kept.length ? 1 : 0);
-    if (kept.length && bytes + cost > maxBytes) break;
+    const capped = clampLineBytes(line, VIEWPORT_BYTE_BUDGET - 2);
+    const cost = Array.from(capped).length + (kept.length ? 1 : 0);
+    if (kept.length && chars + cost > maxChars) break;
     kept.push(capped);
-    bytes += cost;
+    chars += cost;
   }
   return { content: kept.join("\n"), count: kept.length };
+}
+
+/**
+ * Cut a window's text into pieces of whole lines that each fit one upload: the SDK drops a
+ * single text change over ~999 bytes. The first piece replaces the body, the rest are appended
+ * after a newline, so a piece is kept two bytes under the budget.
+ */
+export function splitForUpload(content: string): string[] {
+  const pieces: string[] = [];
+  let cur: string[] = [];
+  let bytes = 0;
+  for (const line of content.split("\n")) {
+    const cost = byteLength(line) + (cur.length ? 1 : 0);
+    if (cur.length && bytes + cost > VIEWPORT_BYTE_BUDGET - 2) {
+      pieces.push(cur.join("\n"));
+      cur = [];
+      bytes = 0;
+    }
+    bytes += byteLength(line) + (cur.length ? 1 : 0);
+    cur.push(line);
+  }
+  pieces.push(cur.join("\n"));
+  return pieces;
 }
 
 function wrapExplicitLine(line: string, maxWidth: number): string[] {

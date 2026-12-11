@@ -5,6 +5,8 @@ import {
   THREAD_PAGE_UP_LINES,
   THREAD_VIEWPORT_LINES,
   VIEWPORT_BYTE_BUDGET,
+  THREAD_LOAD_CHARS,
+  splitForUpload,
   byteLength,
   clampToBudget,
   followStartLine,
@@ -176,7 +178,7 @@ describe("scrolling", () => {
     expect(scrollDownLine(items, null)).toBeNull();
   });
   it("swipe down at the bottom of a held window continues one line past its last screenful", () => {
-    const long = numbered(200);
+    const long = numbered(600);
     const w = threadWindow(long, 0);
     expect(w.endLine).toBeGreaterThan(THREAD_VIEWPORT_LINES);
     expect(scrollDownLine(long, 0)).toBe(w.endLine - THREAD_VIEWPORT_LINES + 1);
@@ -206,7 +208,9 @@ describe("the SDK's silent byte limit", () => {
     const stream = [{ kind: "assistant" as const, text: "日本語のとても長い返事。".repeat(60) }];
     const total = threadWindow(stream, null).totalLines;
     for (const at of [null, 0, Math.floor(total / 2)]) {
-      expect(byteLength(threadWindow(stream, at).content)).toBeLessThanOrEqual(VIEWPORT_BYTE_BUDGET);
+      for (const piece of splitForUpload(threadWindow(stream, at).content)) {
+        expect(byteLength(piece) + 1).toBeLessThanOrEqual(VIEWPORT_BYTE_BUDGET);
+      }
     }
   });
 
@@ -263,9 +267,9 @@ describe("a long reply reads from its first line", () => {
   });
 
   it("swipe down past the window's end keeps going, and holds the end instead of jumping back up", () => {
-    const long = reply(200);
+    const long = reply(600);
     const w = threadWindow(long, null);
-    expect(w.endLine).toBeLessThan(w.totalLines); // longer than the byte budget
+    expect(w.endLine).toBeLessThan(w.totalLines); // longer than the load cap
     expect(scrollDownLine(long, null)).toBe(w.endLine - THREAD_VIEWPORT_LINES + 1);
     const end = tailStartLine(w.totalLines);
     expect(scrollDownLine(long, end - 1)).toBe(end);
@@ -279,5 +283,27 @@ describe("a long reply reads from its first line", () => {
 
   it("held at the end of the reply, the window is the last screenful", () => {
     expect(threadWindow(items, tail).startLine).toBe(tail);
+  });
+});
+
+describe("loading a long reply whole", () => {
+  const reply = Array.from({ length: 60 }, (_, i) => `Point ${i + 1}: the pipeline runs lint, unit tests and a canary.`).join("\n");
+  const stream = [
+    { kind: "user" as const, text: "status?" },
+    { kind: "assistant" as const, text: reply },
+  ];
+  it("follows from the reply's first line and holds several screens of it", () => {
+    const w = threadWindow(stream, null);
+    expect(w.startLine).toBeGreaterThan(0);
+    expect(w.content.split("\n")[0]).toMatch(/^Point 1:/);
+    expect(w.endLine - w.startLine).toBeGreaterThan(THREAD_VIEWPORT_LINES * 3);
+    expect(Array.from(w.content).length).toBeLessThanOrEqual(THREAD_LOAD_CHARS);
+  });
+  it("splits into pieces of whole lines that each fit one upload and rejoin exactly", () => {
+    const w = threadWindow(stream, null);
+    const pieces = splitForUpload(w.content);
+    expect(pieces.length).toBeGreaterThan(1);
+    for (const p of pieces) expect(byteLength("\n" + p)).toBeLessThanOrEqual(VIEWPORT_BYTE_BUDGET);
+    expect(pieces.join("\n")).toBe(w.content);
   });
 });
