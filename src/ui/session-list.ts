@@ -77,6 +77,17 @@ function formatSessionRow(item: SessionItem, active: string | null, nowSeconds: 
   return truncateBytes(prefix + title, MAX_ITEM_BYTES);
 }
 
+/**
+ * Whether two drawn lists differ only in their age labels ("2m" -> "3m"). Rebuilding a
+ * list throws away the wearer's scroll position, and the glasses send the app no event
+ * while they scroll a list, so a rebuild for a label ticking over would yank the list
+ * back to the top mid-read. The labels catch up at the next real change.
+ */
+const AGE_LABEL = /^([● ] )(?:now|--|\d+[mhd]) /;
+export function sameRowsIgnoringAge(a: readonly string[], b: readonly string[]): boolean {
+  return a.length === b.length && a.every((row, i) => row === b[i] || row.replace(AGE_LABEL, "$1") === b[i].replace(AGE_LABEL, "$1"));
+}
+
 /** Cut one line of text to a pixel width (no character cap). */
 export function fitWidth(text: string, maxWidth: number): string {
   if (!text || getTextWidth(text) <= maxWidth) return text;
