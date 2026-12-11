@@ -89,6 +89,9 @@ function dispatchPicker(s: AppState, g: Gesture, index?: number, shown?: ListSna
         sessions: { ...s.sessions, items: [] },
         projects: [],
         projectOpen: null,
+        // The Model row belongs to the profile that is being left; main.ts asks again once
+        // the switch is answered, and until then the row shows "…" instead of a wrong name.
+        models: { ...s.models, current: null, requested: null, failed: "" },
         profiles: { ...s.profiles, switching: true, failed: "" },
       },
       effects: [{ kind: "send", frame: profileSet(id, false) }],

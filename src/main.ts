@@ -229,6 +229,9 @@ async function boot(): Promise<void> {
       if (m.t === "model") client.send(modelsList());
       // A refused profile switch started no chat: show the list again.
       if (m.t === "profile" && !m.ok) client.send(sessionsList());
+      // Each profile has its own model for new chats: re-read it, or the Model row keeps
+      // showing the previous profile's (and after a refusal, the row we blanked).
+      if (m.t === "profile" && state.modelsSupported) client.send(modelsList());
       if (m.t === "sessions") stopSessionsRetry();
       if (m.t === "active") persistActiveSession(m.id);
     },
