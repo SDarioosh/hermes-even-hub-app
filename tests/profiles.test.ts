@@ -2,7 +2,7 @@ import { describe, it, expect } from "vitest";
 import { dispatch, dispatchMenu } from "../src/input/dispatch";
 import { reduce, type AppState } from "../src/state/store";
 import { parseServer, profileSet, profilesList, sessionsList } from "../src/protocol";
-import { BACK_ROW, MODEL_ROW_ID, PROFILE_ROW_ID, buildListView, buildPickerView, buildScreenView, isListScreen } from "../src/ui/views";
+import { BACK_ROW, MODEL_ROW_ID, modelRowText, PROFILE_ROW_ID, buildListView, buildPickerView, buildScreenView, isListScreen } from "../src/ui/views";
 import { MENU } from "../src/ui/render";
 import { online } from "./helpers";
 
@@ -64,6 +64,16 @@ describe("profiles: list row and picker", () => {
     expect(r.state.sessions.active).toBe(s.sessions.active);
     expect(r.state.profiles.switching).toBe(true);
     expect(r.state.sessionsLoaded).toBe(false);
+  });
+  it("choosing a profile blanks the Model row until the new profile's model arrives", () => {
+    let s: AppState = { ...withProfiles(), screen: "profiles" };
+    s = reduce(s, { t: "models", current: { provider: "google", model: "gemini-3-flash" }, providers: [] });
+    expect(buildListView({ ...s, screen: "list" }).rows[1]).toBe("Model: gemini-3-flash");
+    const n = dispatch(s, "click", 2, buildPickerView(s)).state;
+    expect(n.models.current).toBeNull();
+    expect(modelRowText(n)).toBe("Model: …");
+    const back = reduce(n, { t: "models", current: { provider: "anthropic", model: "claude-sonnet-4-5" }, providers: [] });
+    expect(modelRowText(back)).toBe("Model: claude-sonnet-4-5");
   });
   it("the new profile's chat list replaces the old one; nothing is opened", () => {
     const s: AppState = { ...withProfiles(), screen: "profiles" };

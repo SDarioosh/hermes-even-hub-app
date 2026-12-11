@@ -29,3 +29,15 @@ describe("sessionListRows", () => {
     expect(rows.every((row) => utf8.encode(row).length <= 63)).toBe(true);
   });
 });
+
+describe("sameRowsIgnoringAge", () => {
+  it("ignores an age label ticking over but not a real change", async () => {
+    const { sameRowsIgnoringAge } = await import("../src/ui/session-list");
+    const a = ["＋ New session", "Model: x", "● now Grocery", "  2m Deploy", "  23h Old"];
+    expect(sameRowsIgnoringAge(a, ["＋ New session", "Model: x", "● 1m Grocery", "  3m Deploy", "  23h Old"])).toBe(true);
+    expect(sameRowsIgnoringAge(a, ["＋ New session", "Model: x", "● now Grocery", "  2m Deploy2", "  23h Old"])).toBe(false);
+    expect(sameRowsIgnoringAge(a, ["＋ New session", "Model: x", "  now Grocery", "  2m Deploy", "  23h Old"])).toBe(false);
+    expect(sameRowsIgnoringAge(a, ["＋ New session", "Model: y", "● now Grocery", "  2m Deploy", "  23h Old"])).toBe(false);
+    expect(sameRowsIgnoringAge(a, a.slice(1))).toBe(false);
+  });
+});

@@ -51,8 +51,8 @@ export interface AppState {
   promptsSupported: boolean;
   /** What Hermes is waiting on, oldest first; the card shows the first. */
   prompts: Prompt[];
-  /** The prompt whose whole text the wearer has read (approve rows show only after that). */
-  promptRead: string | null;
+  /** Which page of a long prompt the whole-text screen shows. */
+  promptPage: number;
   /** The prompt the next recording answers ("Speak an answer"). */
   answering: string | null;
   /** When the prompt card appeared (ms epoch): taps right after it are ignored. */
@@ -139,7 +139,7 @@ export function initialState(): AppState {
     staleBridgeWarned: false,
     promptsSupported: false,
     prompts: [],
-    promptRead: null,
+    promptPage: 0,
     answering: null,
     promptSince: 0,
     projects: [],
@@ -181,7 +181,6 @@ export function dropPrompt(s: AppState, id: string): AppState {
   const next: AppState = {
     ...s,
     prompts: s.prompts.filter((p) => p.id !== id),
-    promptRead: s.promptRead === id ? null : s.promptRead,
     answering: s.answering === id ? null : s.answering,
   };
   return showing ? showNextPrompt(next) : next;
@@ -422,7 +421,7 @@ function helloPrompts(s: AppState, m: Extract<ServerMsg, { t: "hello.ok" }>): Pa
   const showingGone = isPromptScreen(s) && !ids.has(currentPrompt(s)?.id ?? "");
   return {
     promptsSupported, prompts,
-    promptRead: keep(s.promptRead), answering: keep(s.answering),
+    answering: keep(s.answering),
     ...(showingGone ? { screen: prompts.length ? "prompt" : "session", promptSince: Date.now() } : {}),
   };
 }

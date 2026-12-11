@@ -9,6 +9,7 @@ import {
 } from "./ui/render";
 import { buildPromptView, promptFullText } from "./ui/prompt";
 import { loadingText, renderSession, buildListView, buildScreenView, isListScreen, type ListView } from "./ui/views";
+import { sameRowsIgnoringAge } from "./ui/session-list";
 import { renderPhoneSetup } from "./ui/phone";
 import { routeEvent, type ListSelection } from "./input/router";
 import { dispatch, dispatchMenu, type Gesture, type Effect, type DispatchResult } from "./input/dispatch";
@@ -88,10 +89,9 @@ async function boot(): Promise<void> {
       // and a rebuild throws away the native scroll position and selection.
       // Two guards, because `sessions` frames arrive on their own schedule and
       // would otherwise yank the wearer back to the top mid-scroll:
-      //   1. identical rows → nothing to show, skip
+      //   1. identical rows (age labels aside) → nothing to show, skip
       //   2. scrolled in the last few seconds → they are reading, defer
-      const unchanged =
-        next.rows.length === shownList.rows.length && next.rows.every((r, i) => r === shownList.rows[i]);
+      const unchanged = sameRowsIgnoringAge(next.rows, shownList.rows);
       const browsing = Date.now() - lastListScrollAt < LIST_SCROLL_GRACE_MS;
       if (listRendered && (unchanged || browsing)) return;
 
@@ -229,6 +229,9 @@ async function boot(): Promise<void> {
       if (m.t === "model") client.send(modelsList());
       // A refused profile switch started no chat: show the list again.
       if (m.t === "profile" && !m.ok) client.send(sessionsList());
+      // Each profile has its own model for new chats: re-read it, or the Model row keeps
+      // showing the previous profile's (and after a refusal, the row we blanked).
+      if (m.t === "profile" && state.modelsSupported) client.send(modelsList());
       if (m.t === "sessions") stopSessionsRetry();
       if (m.t === "active") persistActiveSession(m.id);
     },

@@ -5,6 +5,7 @@ import {
   MenuContainerProperty, MenuItemProperty,
 } from "@evenrealities/even_hub_sdk";
 import { PROMPT_LIST_BOX, PROMPT_TEXT_BOX } from "./prompt";
+import { splitForUpload } from "./stream";
 import type { EvenAppBridge } from "@evenrealities/even_hub_sdk";
 
 export const IDS = { header: 1, body: 2, status: 3, list: 4, dot: 5, prompt: 6 } as const;
@@ -222,8 +223,37 @@ export async function setThreadWindow(bridge: EvenAppBridge, w: ShownWindow, scr
       && head(prev.content).join("\n") === head(w.content).join("\n")) {
     return;
   }
-  await setText(bridge, IDS.body, w.content);
-  shownWindow.set(bridge, { startLine: w.startLine, endLine: w.endLine, content: w.content });
+  const held = await setBodyInPieces(bridge, w.content);
+  const lines = held.split("\n").length;
+  shownWindow.set(bridge, { startLine: w.startLine, endLine: Math.min(w.endLine, w.startLine + lines), content: held });
+}
+
+/**
+ * Put a window that may be longer than one upload into the body: the first piece replaces it,
+ * the rest are appended (contentOffset = characters held, contentLength 0 = insert), so the
+ * wearer can scroll the whole reply natively. Returns the text the glasses hold; if an append
+ * is refused it stops there and scrolling goes on from what is held.
+ */
+async function setBodyInPieces(bridge: EvenAppBridge, content: string): Promise<string> {
+  const pieces = splitForUpload(content);
+  await setText(bridge, IDS.body, pieces[0]);
+  let held = pieces[0];
+  for (const piece of pieces.slice(1)) {
+    let ok = false;
+    try {
+      ok = await bridge.textContainerUpgrade(new TextContainerUpgrade({
+        containerID: IDS.body,
+        containerName: NAMES[IDS.body],
+        contentOffset: Array.from(held).length,
+        contentLength: 0,
+        content: "\n" + piece,
+      }));
+    } catch { /* treated as refused */ }
+    if (!ok) break;
+    held += "\n" + piece;
+  }
+  shownText.get(bridge)?.set(IDS.body, held);
+  return held;
 }
 
 /** The body shows something other than the thread (loading, empty, offline). */
