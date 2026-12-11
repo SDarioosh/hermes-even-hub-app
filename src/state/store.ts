@@ -53,6 +53,8 @@ export interface AppState {
   prompts: Prompt[];
   /** The prompt whose whole text the wearer has read (approve rows show only after that). */
   promptRead: string | null;
+  /** Which page of a long prompt the whole-text screen shows. */
+  promptPage: number;
   /** The prompt the next recording answers ("Speak an answer"). */
   answering: string | null;
   /** When the prompt card appeared (ms epoch): taps right after it are ignored. */
@@ -140,6 +142,7 @@ export function initialState(): AppState {
     promptsSupported: false,
     prompts: [],
     promptRead: null,
+    promptPage: 0,
     answering: null,
     promptSince: 0,
     projects: [],

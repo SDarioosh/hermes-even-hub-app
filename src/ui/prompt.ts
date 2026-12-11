@@ -13,6 +13,7 @@ import { byteLength, wrapTextLines } from "./stream";
 export const PROMPT_TEXT_BOX = { y: 0, height: 124, padding: 4 } as const;
 export const PROMPT_LIST_BOX = { y: 124, height: 164 } as const;
 const PROMPT_TEXT_INNER_WIDTH = 576 - 2 * PROMPT_TEXT_BOX.padding;
+const FULL_TEXT_WIDTH = 556;
 /** Lines the text box shows (27 px a line, as in the chat body). */
 export const PROMPT_TEXT_LINES = Math.floor((PROMPT_TEXT_BOX.height - 2 * PROMPT_TEXT_BOX.padding) / 27);
 /** One text upgrade carries at most ~999 bytes; the whole-text page must fit in one. */
@@ -27,8 +28,9 @@ export const SKIP_CHOICE = "skip";
 export const READ_ROW = "Read all";
 export const SPEAK_ROW = "Speak an answer";
 export const SKIP_ROW = "Skip";
-const TOO_LONG = "(too long to show here: deny it, or answer at the computer)";
 const BACK_HINT = "tap = back to the answers";
+/** Room kept on every page of the whole text for its footer line. */
+const FOOTER_BYTES = 80;
 
 export interface PromptView {
   /** Changes whenever the page must be rebuilt (a list can't update in place). */
@@ -64,9 +66,26 @@ function cardText(p: Prompt): { text: string; whole: boolean } {
   return { text: shown.join("\n"), whole: false };
 }
 
-/** The whole text fits on its own page (one text upgrade). */
-export function fullTextFits(p: Prompt): boolean {
-  return byteLength(`${fullText(p)}\n\n${BACK_HINT}`) <= FULL_TEXT_BYTES;
+/**
+ * The whole text cut into pages of whole lines, each small enough for one text upgrade
+ * (the page also carries a footer). A long command is read page by page, never cut off.
+ */
+export function promptPages(p: Prompt): string[] {
+  const pages: string[] = [];
+  let cur: string[] = [];
+  let bytes = 0;
+  for (const line of wrapTextLines(fullText(p), FULL_TEXT_WIDTH)) {
+    const cost = byteLength(line) + 1;
+    if (cur.length && bytes + cost > FULL_TEXT_BYTES - FOOTER_BYTES) {
+      pages.push(cur.join("\n"));
+      cur = [];
+      bytes = 0;
+    }
+    cur.push(line);
+    bytes += cost;
+  }
+  pages.push(cur.join("\n"));
+  return pages;
 }
 
 export function buildPromptView(s: AppState): PromptView | null {
@@ -78,9 +97,9 @@ export function buildPromptView(s: AppState): PromptView | null {
   const ids: string[] = [];
   const add = (row: string, id: string): void => { rows.push(fitRow(row)); ids.push(id); };
   if (!card.whole) add(READ_ROW, READ_ROW_ID);
-  // Nobody approves a command they could not read: until the whole command has been on screen,
-  // an approval offers Deny only.
-  const readable = read && (card.whole || fullTextFits(p));
+  // Nobody approves a command they could not read: until the whole command has been paged
+  // through to its end, an approval offers Deny only.
+  const readable = read;
   for (const c of p.choices) {
     if (p.kind === "approval" && c.id !== "deny" && !readable) continue;
     add(c.label, choiceRowId(c.id));
@@ -90,13 +109,14 @@ export function buildPromptView(s: AppState): PromptView | null {
   return { key: `${p.id}:${readable ? "read" : "unread"}:${rows.join("|")}`, text: card.text, rows: rows.slice(0, 20), ids: ids.slice(0, 20) };
 }
 
-/** The whole-text page: the full prompt, or as much as fits with a note why the rest is missing. */
+/** The whole-text page the wearer is on: a page of the prompt and a footer saying what a gesture does. */
 export function promptFullText(s: AppState): string {
   const p = currentPrompt(s);
   if (!p) return "";
-  if (fullTextFits(p)) return `${fullText(p)}\n\n${BACK_HINT}`;
-  let text = fullText(p);
-  const tail = `…\n${TOO_LONG}\n\n${BACK_HINT}`;
-  while (text && byteLength(text + tail) > FULL_TEXT_BYTES) text = text.slice(0, -16);
-  return text + tail;
+  const pages = promptPages(p);
+  const i = Math.min(Math.max(0, s.promptPage), pages.length - 1);
+  const footer = pages.length === 1 ? BACK_HINT
+    : i === pages.length - 1 ? `${i + 1}/${pages.length} · ${BACK_HINT}`
+    : `${i + 1}/${pages.length} · tap = next · double tap = back`;
+  return `${pages[i]}\n\n${footer}`;
 }

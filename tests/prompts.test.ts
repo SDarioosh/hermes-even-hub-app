@@ -8,8 +8,10 @@ import {
 import { promptReply, sessionsList, sessionsNew, stopMsg, type Prompt, type ServerMsg } from "../src/protocol";
 import { MENU } from "../src/ui/render";
 import {
-  READ_ROW, READ_ROW_ID, SKIP_ROW, SPEAK_ROW, SPEAK_ROW_ID, buildPromptView, choiceRowId, promptFullText,
+  READ_ROW, READ_ROW_ID, SKIP_ROW, SPEAK_ROW, SPEAK_ROW_ID, buildPromptView, choiceRowId, promptFullText, promptPages,
 } from "../src/ui/prompt";
+import { currentPrompt } from "../src/state/store";
+import { byteLength } from "../src/ui/stream";
 import { online } from "./helpers";
 
 const APPROVAL: Prompt = {
@@ -107,13 +109,41 @@ describe("prompts: the card", () => {
     expect(buildPromptView(s)!.rows).toEqual([READ_ROW, "Allow once", "Allow for this chat", "Always allow", "Deny"]);
   });
 
-  it("a command too long to show at all can only be denied", () => {
-    const huge = { ...APPROVAL, text: "x ".repeat(800) };
+  it("a command of many screens is read page by page, then can be allowed", () => {
+    const huge = { ...APPROVAL, text: Array.from({ length: 120 }, (_, i) => `step ${i}: cp -r source/dir destination/dir`).join("\n") };
+    let s = reduce(inChat(), { t: "prompt", ...huge });
+    expect(buildPromptView(s)!.rows).toEqual([READ_ROW, "Deny"]);
+    s = dispatch(settled(s), "click", 0, shown(s)).state;
+    const pages = promptPages(currentPrompt(s)!);
+    expect(pages.length).toBeGreaterThan(2);
+    expect(promptFullText(s)).toContain("step 0:");
+    expect(promptFullText(s)).toContain(`1/${pages.length}`);
+    // a double tap leaves at once, without unlocking
+    expect(buildPromptView(dispatch(s, "doubleClick").state)!.rows).toEqual([READ_ROW, "Deny"]);
+    // swipe up on the first page stays; taps turn the pages to the last one
+    expect(dispatch(s, "scrollUp").state.promptPage).toBe(0);
+    for (let i = 1; i < pages.length; i++) {
+      s = dispatch(s, "click").state;
+      expect(s.screen).toBe("promptText");
+    }
+    expect(s.promptPage).toBe(pages.length - 1);
+    expect(promptFullText(s)).toContain("step 119:");
+    expect(dispatch(s, "scrollUp").state.promptPage).toBe(pages.length - 2);
+    expect(dispatch(s, "scrollDown").state.promptPage).toBe(pages.length - 1);
+    s = dispatch(dispatch(s, "scrollDown").state, "click").state;
+    expect(s.screen).toBe("prompt");
+    expect(buildPromptView(s)!.rows).toEqual([READ_ROW, "Allow once", "Allow for this chat", "Always allow", "Deny"]);
+  });
+
+  it("every page of a long text fits one upload with its footer, and the pages hold all of it", () => {
+    const huge = { ...APPROVAL, text: "日本語のコマンド ".repeat(300) + "x ".repeat(900) };
     let s = reduce(inChat(), { t: "prompt", ...huge });
     s = dispatch(settled(s), "click", 0, shown(s)).state;
-    expect(promptFullText(s)).toContain("too long to show here");
-    s = dispatch(s, "click").state;
-    expect(buildPromptView(s)!.rows).toEqual([READ_ROW, "Deny"]);
+    const pages = promptPages(currentPrompt(s)!);
+    for (let i = 0; i < pages.length; i++) {
+      expect(byteLength(promptFullText({ ...s, promptPage: i }))).toBeLessThanOrEqual(999);
+    }
+    expect(pages.join(" ").replace(/\s+/g, "")).toContain("x".repeat(900));
   });
 
   it("a question offers its options, a spoken answer and skip", () => {

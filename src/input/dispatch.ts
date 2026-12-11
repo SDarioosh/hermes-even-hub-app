@@ -4,7 +4,7 @@ import {
 } from "../state/store";
 import { modelSet, modelsList, profileSet, profilesList, promptReply, sessionsNew, sessionsSwitch, stopMsg, textMsg, sessionsList } from "../protocol";
 import { MENU } from "../ui/render";
-import { READ_ROW_ID, SPEAK_ROW_ID, SKIP_CHOICE, rowChoice } from "../ui/prompt";
+import { READ_ROW_ID, SPEAK_ROW_ID, SKIP_CHOICE, promptPages, rowChoice } from "../ui/prompt";
 import { scrollDownLine, scrollUpLine } from "../ui/stream";
 import { MODEL_ROW_ID, MORE_ROW_ID, PROFILE_ROW_ID, NEWER_ROW_ID, NEW_IN_PROJECT_ROW_ID, OFFLINE_ROW_ID, buildListView, buildProjectView, rowProject } from "../ui/views";
 import { threadItems } from "../ui/quiet";
@@ -145,16 +145,24 @@ function dispatchPrompt(s: AppState, g: Gesture, index?: number, shown?: ListSna
   const p = currentPrompt(s);
   if (!p) return { state: { ...s, screen: "session" }, effects: [] };
   if (s.screen === "promptText") {
-    // The whole text scrolls natively; a tap or double tap goes back to the answers.
+    // A long text is read page by page: a tap turns the page (a swipe past a page's edge does
+    // too), and the tap on the last page goes back to the answers. A double tap goes back
+    // at once. Having reached the last page counts as read.
+    const last = promptPages(p).length - 1;
+    if (g === "scrollDown" || (g === "click" && s.promptPage < last)) {
+      return s.promptPage < last ? { state: { ...s, promptPage: s.promptPage + 1 }, effects: [] } : { state: s, effects: [] };
+    }
+    if (g === "scrollUp") return s.promptPage > 0 ? { state: { ...s, promptPage: s.promptPage - 1 }, effects: [] } : { state: s, effects: [] };
     if (g === "click" || g === "doubleClick") {
-      return { state: { ...s, screen: "prompt", promptRead: p.id, promptSince: Date.now() }, effects: [] };
+      const read = s.promptRead === p.id || s.promptPage >= last;
+      return { state: { ...s, screen: "prompt", promptRead: read ? p.id : s.promptRead, promptSince: Date.now() }, effects: [] };
     }
     return { state: s, effects: [] };
   }
   if (g === "doubleClick") return { state: { ...s, screen: "session" }, effects: [] };
   if (g !== "click" || Date.now() - s.promptSince < PROMPT_GRACE_MS) return { state: s, effects: [] };
   const id = shown?.ids[index ?? 0] ?? null;
-  if (id === READ_ROW_ID) return { state: { ...s, screen: "promptText" }, effects: [] };
+  if (id === READ_ROW_ID) return { state: { ...s, screen: "promptText", promptPage: 0 }, effects: [] };
   if (id === SPEAK_ROW_ID) {
     if (!isConnected(s)) return reconnect(s);
     return {
