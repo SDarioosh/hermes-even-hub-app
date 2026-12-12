@@ -2,7 +2,11 @@ import { waitForEvenAppBridge, OsEventTypeList } from "@evenrealities/even_hub_s
 import "./style.css";
 import { loadBridgeDefaults } from "./config";
 import { BridgeClient } from "./net/ws-client";
-import { AUTO_SEND_MS, MAX_RECORDING_MS, autoSendEligible, connectionLost, initialState, reduce, type AppState } from "./state/store";
+import {
+  AUTO_SEND_MS, MAX_RECORDING_MS, addGatekeeperPrompt, autoSendEligible, connectionLost, dropPrompt, initialState, reduce,
+  type AppState,
+} from "./state/store";
+import { GatekeeperClient, normalizeGatekeeperUrl, type KeyStore } from "./net/gatekeeper";
 import {
   createLoadingStartup, createSetupStartup, showListPage, showLoadingPage, showPromptPage, showPromptTextPage,
   showSessionPage, shownThreadWindow,
@@ -10,7 +14,7 @@ import {
 import { buildPromptView, promptFullText } from "./ui/prompt";
 import { loadingText, renderSession, buildListView, buildScreenView, isListScreen, type ListView } from "./ui/views";
 import { sameRowsIgnoringAge } from "./ui/session-list";
-import { renderPhoneSetup } from "./ui/phone";
+import { renderPhoneSetup, type GatekeeperPhoneState } from "./ui/phone";
 import { routeEvent, type ListSelection } from "./input/router";
 import { dispatch, dispatchMenu, type Gesture, type Effect, type DispatchResult } from "./input/dispatch";
 import { modelsList, profilesList, sessionsList, sessionsSwitch } from "./protocol";
@@ -67,6 +71,9 @@ async function boot(): Promise<void> {
   /** The prompt card's rows as drawn: a tap resolves against them. */
   let shownPrompt: ListView = { rows: [], ids: [] };
   let helloOk = false;
+  /** The phone's Gatekeeper section. Gatekeeper is optional: unpaired, nothing of it runs. */
+  let gk: GatekeeperPhoneState = { url: "", paired: false, status: "off", open: false };
+  let gkPairing: AbortController | null = null;
   let sessionsRetryTimer: ReturnType<typeof setInterval> | undefined;
 
   if (glassesView === "list") {
@@ -165,12 +172,30 @@ async function boot(): Promise<void> {
       defaults,
       status: state.conn,
       errors: phoneErrors,
+      gatekeeper: gk,
     }, {
       onSaveConnect: (url, token) => {
         fireAndForget(saveAndConnect(url, token));
       },
       onDisconnect: () => {
         client.disconnect();
+      },
+      gatekeeper: {
+        onUrlInput: (url) => { gk = { ...gk, url }; },
+        onToggle: (open) => { gk = { ...gk, open }; },
+        onPair: (url) => { fireAndForget(pairGatekeeper(url)); },
+        onCancel: () => {
+          gkPairing?.abort();
+          gkPairing = null;
+          gk = { ...gk, status: gatekeeper.getStatus(), code: undefined, fingerprint: undefined };
+          renderPhone();
+        },
+        onForget: () => {
+          fireAndForget(gatekeeper.forget().then(() => {
+            gk = { url: "", paired: false, status: "off", open: true };
+            renderPhone();
+          }));
+        },
       },
     });
   };
@@ -239,6 +264,68 @@ async function boot(): Promise<void> {
   });
   const capture = createCapture(bridge, client);
 
+  // Gatekeeper (optional, src/net/gatekeeper.ts): its own socket, its own storage keys, and
+  // nothing shared with the bridge client above. Unpaired, connect() opens nothing.
+  const gkStore: KeyStore = {
+    get: async (key) => (await bridge.getLocalStorage(`hermes.${key}`)) || null,
+    set: async (key, value) => { await bridge.setLocalStorage(`hermes.${key}`, value); },
+  };
+  const gatekeeper = new GatekeeperClient({
+    store: gkStore,
+    onPrompt: (p) => {
+      state = addGatekeeperPrompt(state, p);
+      scheduleRender(state);
+    },
+    onDone: (id) => {
+      state = dropPrompt(state, id);
+      scheduleRender(state);
+    },
+    onStatus: (status) => {
+      if (gk.status === "pairing") return;
+      gk = { ...gk, status, error: status.startsWith("error:") ? status.slice("error: ".length) : undefined };
+      renderPhone();
+    },
+  });
+
+  async function pairGatekeeper(raw: string): Promise<void> {
+    const base = normalizeGatekeeperUrl(raw);
+    if (!base) {
+      gk = { ...gk, error: "Gatekeeper URL must start with https://" };
+      renderPhone();
+      return;
+    }
+    gkPairing?.abort();
+    const ctl = new AbortController();
+    gkPairing = ctl;
+    gk = { ...gk, url: base, status: "pairing", error: undefined, code: undefined, fingerprint: undefined, open: true };
+    renderPhone();
+    try {
+      await gatekeeper.pair(base, (code, fingerprint) => {
+        if (gkPairing !== ctl) return;
+        gk = { ...gk, code, fingerprint };
+        renderPhone();
+      }, { signal: ctl.signal });
+      if (gkPairing !== ctl) return;
+      gk = { ...gk, paired: true, status: gatekeeper.getStatus(), code: undefined, fingerprint: undefined };
+    } catch (err) {
+      if (gkPairing !== ctl) return;
+      gk = { ...gk, status: gatekeeper.getStatus(), code: undefined, fingerprint: undefined,
+        error: err instanceof Error ? err.message : String(err) };
+    } finally {
+      if (gkPairing === ctl) gkPairing = null;
+    }
+    renderPhone();
+  }
+
+  /** An answer that couldn't be sent puts its card back, and the bar says why. */
+  async function answerGatekeeper(id: string, decision: "allow" | "deny"): Promise<void> {
+    if (await gatekeeper.answer(id, decision)) return;
+    const p = gatekeeper.promptFor(id);
+    if (!p) return;
+    state = { ...addGatekeeperPrompt(state, p), notice: "Gatekeeper offline, answer not sent" };
+    scheduleRender(state);
+  }
+
   async function saveAndConnect(url: string, token: string): Promise<void> {
     const candidate: ConnectionProfile = {
       url,
@@ -269,6 +356,13 @@ async function boot(): Promise<void> {
     helloOk = false;
     client.connect(profile);
   }
+  // After the bridge, and not awaited: Gatekeeper can never hold up or break startup.
+  fireAndForget((async () => {
+    const paired = await gatekeeper.isPaired();
+    gk = { ...gk, paired, url: paired ? await gatekeeper.pairedUrl() : gk.url, open: gk.open || paired };
+    renderPhone();
+    await gatekeeper.connect();
+  })());
 
   function runEffect(e: Effect): void {
     if (e.kind === "send") client.send(e.frame);
@@ -276,6 +370,7 @@ async function boot(): Promise<void> {
     else if (e.kind === "stopMic") void capture.stop();
     else if (e.kind === "exit") bridge.shutDownPageContainer(1);
     else if (e.kind === "reconnect") client.retryNow();
+    else if (e.kind === "gatekeeper") fireAndForget(answerGatekeeper(e.id, e.decision));
   }
 
   function selectedListIndex(selection?: ListSelection): number | undefined {
@@ -367,6 +462,8 @@ async function boot(): Promise<void> {
     void capture.stop();
     stopSessionsRetry();
     client.disconnect();
+    gkPairing?.abort();
+    gatekeeper.disconnect();
   }
 
   const off = bridge.onEvenHubEvent((e) => {

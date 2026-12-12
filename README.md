@@ -146,6 +146,23 @@ the bar says `Hermes needs your answer · tap to see`, and a tap opens it. Taps 
 0.7 s after a card appears are ignored. Needs a bridge with `caps.prompts`; with an older one
 Hermes's questions arrive as chat text, as before.
 
+### Gatekeeper cards (optional)
+
+Gatekeeper (`hermes-gatekeeper`) is a separate service that asks
+you before Hermes gets more access on its server (a LAN port, a folder, Docker). Once you pair
+it on the phone (Gatekeeper section, below the bridge settings), its requests show on the
+glasses as approval cards titled `Gatekeeper · Hermes asks`, with `Allow` and `Deny`, in the
+same queue as Hermes's own cards. Your answer is signed with a key kept on this phone and goes
+straight to Gatekeeper over its own connection, not through the bridge, so it also works while
+the bridge is offline.
+
+Gatekeeper is off until paired. Unpaired, the app opens no Gatekeeper connection and makes no
+request; paired but not running, it retries quietly in the background. Either way the bridge,
+Hermes's own cards and their answers work exactly as before. To pair, enter Gatekeeper's URL
+(`https://<machine>.<tailnet>.ts.net:8444`), tap Pair, and approve the six-digit code in
+Gatekeeper's web app or with `sudo hermes-gatekeeper pair <code>`. The package must also be
+built with that URL (see Packaging).
+
 ### Chat menu
 
 The glasses' menu gesture opens a menu in a chat: `Stop Hermes` (stops the running turn and
@@ -250,6 +267,13 @@ This writes `app.local.json` (gitignored) with your `wss://` and `https://` orig
 hermes.ehpk -m "<what changed>"` after bumping `version` in `app.json`). The pack script refuses
 to run if `VITE_BRIDGE_TOKEN` or `VITE_BRIDGE_AUTOCONNECT` is set, so neither ends up in the
 package. During development, `evenhub qr` loads the dev server instead.
+
+To use Gatekeeper, add its URL as a second argument (or set `GATEKEEPER_URL`), so its
+`https://` and `wss://` origins are whitelisted too. Left out, the package is exactly as before:
+
+```bash
+npm run pack -- wss://<machine>.<tailnet>.ts.net:8443 https://<machine>.<tailnet>.ts.net:8444
+```
 
 ## References
 
