@@ -174,6 +174,18 @@ function openPromptIfIdle(s: AppState): AppState {
   return showNextPrompt(s);
 }
 
+/**
+ * A card from Gatekeeper (src/net/gatekeeper.ts) joins the same queue as the bridge's prompts
+ * and is shown the same way. Only a prompt the Gatekeeper client tagged is taken: this is never
+ * reached from a bridge frame, and doesn't depend on the bridge's caps.
+ */
+export function addGatekeeperPrompt(s: AppState, p: Prompt): AppState {
+  if (p.source !== "gatekeeper") return s;
+  const i = s.prompts.findIndex((x) => x.id === p.id && x.source === "gatekeeper");
+  const prompts = i >= 0 ? s.prompts.map((x, j) => (j === i ? p : x)) : [...s.prompts, p];
+  return openPromptIfIdle({ ...s, prompts });
+}
+
 /** Drop a prompt that ended; a card showing it moves on to the next or back to the chat. */
 export function dropPrompt(s: AppState, id: string): AppState {
   if (!s.prompts.some((p) => p.id === id)) return s;
@@ -413,9 +425,11 @@ export function reduce(s: AppState, m: ServerMsg): AppState {
 /** The prompts a (re)connect reports: the bridge's list replaces ours. */
 function helloPrompts(s: AppState, m: Extract<ServerMsg, { t: "hello.ok" }>): Partial<AppState> {
   const promptsSupported = Boolean(m.caps && (m.caps as Record<string, unknown>).prompts);
-  const prompts = promptsSupported && Array.isArray(m.prompts)
+  const fromBridge = promptsSupported && Array.isArray(m.prompts)
     ? m.prompts.map(toPrompt).filter((p): p is Prompt => p !== null)
     : [];
+  // Gatekeeper's cards aren't the bridge's to replace: they stay until Gatekeeper ends them.
+  const prompts = [...fromBridge, ...s.prompts.filter((p) => p.source === "gatekeeper")];
   const ids = new Set(prompts.map((p) => p.id));
   const keep = (id: string | null) => (id && ids.has(id) ? id : null);
   const showingGone = isPromptScreen(s) && !ids.has(currentPrompt(s)?.id ?? "");

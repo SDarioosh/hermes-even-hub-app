@@ -6,11 +6,35 @@ interface PhoneSetupState {
   defaults: BridgeDefaults;
   status: string;
   errors: string[];
+  /** The optional Gatekeeper section. Left out, the page is exactly the bridge setup. */
+  gatekeeper?: GatekeeperPhoneState;
 }
 
 interface PhoneSetupActions {
   onSaveConnect: (url: string, token: string) => void;
   onDisconnect: () => void;
+  gatekeeper?: GatekeeperPhoneActions;
+}
+
+export interface GatekeeperPhoneState {
+  /** The paired URL, or what the wearer has typed so far. */
+  url: string;
+  paired: boolean;
+  /** "off", "connecting", "connected", "offline", "error: …", or "pairing". */
+  status: string;
+  /** While pairing: the six-digit code and key fingerprint to check on the server. */
+  code?: string;
+  fingerprint?: string;
+  error?: string;
+  open: boolean;
+}
+
+export interface GatekeeperPhoneActions {
+  onUrlInput: (url: string) => void;
+  onPair: (url: string) => void;
+  onCancel: () => void;
+  onForget: () => void;
+  onToggle: (open: boolean) => void;
 }
 
 export function renderPhoneSetup(
@@ -45,6 +69,7 @@ export function renderPhoneSetup(
 
   form.append(label("Bridge URL", url), label("Token", token), actionsRow);
   panel.append(header, updated, errorList(state.errors), form, helpBlock());
+  if (state.gatekeeper && actions.gatekeeper) panel.append(gatekeeperBlock(state.gatekeeper, actions.gatekeeper));
   shell.append(panel);
   root.replaceChildren(shell);
 }
@@ -69,6 +94,70 @@ function helpBlock(): HTMLElement {
     body,
   );
   return block;
+}
+
+/**
+ * Gatekeeper (optional): pair once, and its permission cards show on the glasses beside
+ * Hermes's own. Nothing here changes the bridge connection above.
+ */
+function gatekeeperBlock(state: GatekeeperPhoneState, actions: GatekeeperPhoneActions): HTMLElement {
+  const block = document.createElement("details");
+  block.className = "setup-help setup-gatekeeper";
+  block.open = state.open;
+  const summary = el("summary", "setup-help-summary");
+  summary.append(el("span", "", "Gatekeeper (optional)"), el("span", `setup-status ${gatekeeperStatusClass(state.status)}`,
+    gatekeeperStatusText(state.status)));
+  const body = el("div", "setup-help-body");
+  const form = el("form", "setup-form");
+  const url = input("url", "Gatekeeper URL", state.url, "https://node.tailnet.ts.net:8444");
+  url.disabled = state.paired || state.status === "pairing";
+  url.addEventListener("input", () => actions.onUrlInput(url.value));
+  const row = el("div", "setup-actions");
+  if (state.status === "pairing") {
+    const cancel = button("button", "Cancel");
+    cancel.addEventListener("click", actions.onCancel);
+    row.append(cancel);
+  } else if (state.paired) {
+    const forget = button("button", "Forget on this phone");
+    forget.addEventListener("click", actions.onForget);
+    row.append(forget);
+  } else {
+    row.append(button("submit", "Pair"));
+  }
+  form.addEventListener("submit", (event) => {
+    event.preventDefault();
+    if (!state.paired && state.status !== "pairing") actions.onPair(url.value);
+  });
+  form.append(label("Gatekeeper URL", url), row);
+  body.append(el("p", "", "Gatekeeper asks you before Hermes gets more access. Pairing is optional: without it the app works as before."));
+  if (state.code) {
+    body.append(
+      el("p", "", "Approve this code in Gatekeeper's web app, or on the server:"),
+      code(`sudo hermes-gatekeeper pair ${state.code}`),
+      ...(state.fingerprint ? [el("p", "setup-meta", `Key fingerprint ${state.fingerprint}`)] : []),
+    );
+  }
+  body.append(errorList(state.error ? [state.error] : []), form);
+  block.addEventListener("toggle", () => actions.onToggle(block.open));
+  block.append(summary, body);
+  return block;
+}
+
+function gatekeeperStatusText(status: string): string {
+  if (status === "off") return "Not paired";
+  if (status === "pairing") return "Waiting for approval";
+  if (status === "connected") return "Connected";
+  if (status === "connecting") return "Connecting";
+  if (status === "offline") return "Offline, retrying";
+  if (status.startsWith("error:")) return "Error";
+  return status;
+}
+
+function gatekeeperStatusClass(status: string): string {
+  if (status === "connected") return "is-connected";
+  if (status.startsWith("error:")) return "is-error";
+  if (status === "off") return "is-muted";
+  return "is-pending";
 }
 
 function errorList(errors: string[]): HTMLElement {

@@ -58,6 +58,12 @@ export interface Prompt {
   choices: PromptChoice[];
   other?: boolean;
   skip?: boolean;
+  /**
+   * App-side only, never on the wire: set to "gatekeeper" by src/net/gatekeeper.ts for a card
+   * from Gatekeeper. Unset means the prompt came from the bridge. toPrompt never reads it, so
+   * a bridge frame can't pass itself off as a Gatekeeper card.
+   */
+  source?: "gatekeeper";
 }
 
 export type ServerMsg =

@@ -6,8 +6,11 @@
 //
 // Usage: npm run pack -- wss://<machine>.<tailnet>.ts.net:8443
 //    or: BRIDGE_URL=wss://... npm run pack
+// With Gatekeeper (optional): npm run pack -- wss://...:8443 https://<machine>.<tailnet>.ts.net:8444
+//    or: GATEKEEPER_URL=https://... npm run pack -- wss://...
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { networkWhitelist } from "./whitelist.mjs";
 
 function readEnvFile(path) {
   if (!existsSync(path)) return {};
@@ -31,23 +34,19 @@ for (const key of ["VITE_BRIDGE_TOKEN", "VITE_BRIDGE_AUTOCONNECT"]) {
 }
 
 const raw = process.argv[2] || process.env.BRIDGE_URL || "";
-let url;
+// Optional: the Gatekeeper URL (https://<machine>.<tailnet>.ts.net:8444), so the app may reach it.
+// Left out, the package is exactly as before.
+const gatekeeperRaw = process.argv[3] || process.env.GATEKEEPER_URL || env.GATEKEEPER_URL || "";
+let whitelist;
 try {
-  url = new URL(raw);
-} catch {
-  console.error("Give your bridge URL, e.g. npm run pack -- wss://<machine>.<tailnet>.ts.net:8443");
+  const out = networkWhitelist(raw, gatekeeperRaw);
+  whitelist = out.whitelist;
+  for (const w of out.warnings) console.error(w);
+} catch (err) {
+  console.error(err.message);
   process.exit(1);
-}
-if (!["wss:", "ws:"].includes(url.protocol)) {
-  console.error(`The bridge URL must start with wss:// (got ${url.protocol}//).`);
-  process.exit(1);
-}
-if (url.protocol !== "wss:") {
-  console.error(`Warning: ${url.host} is not wss://. Even Hub only allows plain ws/http for local development.`);
 }
 
-const secure = url.protocol === "wss:";
-const whitelist = [`${url.protocol}//${url.host}`, `${secure ? "https" : "http"}://${url.host}`];
 const manifest = JSON.parse(readFileSync("app.json", "utf8"));
 manifest.permissions.find((p) => p.name === "network").whitelist = whitelist;
 // Written next to app.json (and gitignored) so your tailnet name never lands in a commit.
