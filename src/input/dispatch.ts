@@ -17,7 +17,9 @@ export type Effect =
   | { kind: "stopMic" }
   | { kind: "exit" }
   /** Reconnect to the bridge now instead of waiting out the backoff. */
-  | { kind: "reconnect" };
+  | { kind: "reconnect" }
+  /** Answer a Gatekeeper card: signed and sent on Gatekeeper's own socket, never the bridge's. */
+  | { kind: "gatekeeper"; id: string; decision: "allow" | "deny" };
 
 export interface DispatchResult { state: AppState; effects: Effect[]; }
 
@@ -171,6 +173,14 @@ function dispatchPrompt(s: AppState, g: Gesture, index?: number, shown?: ListSna
   }
   const choice = rowChoice(id ?? undefined);
   if (choice === null) return { state: s, effects: [] };
+  if (p.source === "gatekeeper") {
+    // Gatekeeper has its own connection: the bridge being down doesn't stop this answer.
+    if (choice !== "allow" && choice !== "deny") return { state: s, effects: [] };
+    return {
+      state: showNextPrompt({ ...dropPrompt(s, p.id), scrollLine: null }),
+      effects: [{ kind: "gatekeeper", id: p.id, decision: choice }],
+    };
+  }
   if (!isConnected(s)) return reconnect(s);
   // A question's answer joins the thread like anything else the wearer said; an approval doesn't.
   const label = p.choices.find((c) => c.id === choice)?.label;
@@ -270,6 +280,10 @@ export function dispatch(s: AppState, g: Gesture, index?: number, shown?: ListSn
   }
   // screen === "session"
   if (s.phase === "idle") {
+    // A Gatekeeper card waits: it doesn't need the bridge, so a tap shows it even offline.
+    if (g === "click" && !isConnected(s) && s.prompts.some((p) => p.source === "gatekeeper")) {
+      return { state: { ...showNextPrompt(s), answering: null }, effects: [] };
+    }
     // Offline, a recording would go nowhere and sit on "transcribing…".
     if (g === "click" && !isConnected(s)) return reconnect(s);
     // The chat did not open (or its history did not load): ask again rather than
