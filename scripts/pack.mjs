@@ -6,11 +6,11 @@
 //
 // Usage: npm run pack -- wss://<machine>.<tailnet>.ts.net:8443
 //    or: BRIDGE_URL=wss://... npm run pack
-// With Gatekeeper (optional): npm run pack -- wss://...:8443 https://<machine>.<tailnet>.ts.net:8444
-//    or: GATEKEEPER_URL=https://... npm run pack -- wss://...
+// Gatekeeper (optional) is whitelisted at https://<bridge machine>:8446 unless you give another
+// URL as a second argument (or GATEKEEPER_URL), or "off" to leave it out.
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { networkWhitelist } from "./whitelist.mjs";
+import { networkWhitelist, packGatekeeperUrl } from "./whitelist.mjs";
 
 function readEnvFile(path) {
   if (!existsSync(path)) return {};
@@ -34,9 +34,9 @@ for (const key of ["VITE_BRIDGE_TOKEN", "VITE_BRIDGE_AUTOCONNECT"]) {
 }
 
 const raw = process.argv[2] || process.env.BRIDGE_URL || "";
-// Optional: the Gatekeeper URL (https://<machine>.<tailnet>.ts.net:8444), so the app may reach it.
-// Left out, the package is exactly as before.
-const gatekeeperRaw = process.argv[3] || process.env.GATEKEEPER_URL || env.GATEKEEPER_URL || "";
+// Optional: the Gatekeeper URL, so the app may reach it once paired. Unpaired, the app never
+// connects to it. Defaults to the bridge's machine on port 8446; "off" leaves it out.
+const gatekeeperRaw = packGatekeeperUrl(raw, process.argv[3] || process.env.GATEKEEPER_URL || env.GATEKEEPER_URL || "");
 let whitelist;
 try {
   const out = networkWhitelist(raw, gatekeeperRaw);

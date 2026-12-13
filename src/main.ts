@@ -6,7 +6,7 @@ import {
   AUTO_SEND_MS, MAX_RECORDING_MS, addGatekeeperPrompt, autoSendEligible, connectionLost, dropPrompt, initialState, reduce,
   type AppState,
 } from "./state/store";
-import { GatekeeperClient, normalizeGatekeeperUrl, type KeyStore } from "./net/gatekeeper";
+import { GatekeeperClient, defaultGatekeeperUrl, normalizeGatekeeperUrl, type KeyStore } from "./net/gatekeeper";
 import {
   createLoadingStartup, createSetupStartup, showListPage, showLoadingPage, showPromptPage, showPromptTextPage,
   showSessionPage, shownThreadWindow,
@@ -172,7 +172,8 @@ async function boot(): Promise<void> {
       defaults,
       status: state.conn,
       errors: phoneErrors,
-      gatekeeper: gk,
+      // Before pairing, offer Gatekeeper on the bridge's machine, so pairing is one tap.
+      gatekeeper: gk.paired || gk.url ? gk : { ...gk, url: defaultGatekeeperUrl(profile?.url || defaults.url) },
     }, {
       onSaveConnect: (url, token) => {
         fireAndForget(saveAndConnect(url, token));

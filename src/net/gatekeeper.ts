@@ -92,6 +92,23 @@ function isCard(c: unknown): c is GatekeeperCard {
 }
 
 /** The https origin to use, or null when it isn't one. */
+/** Gatekeeper's default port on the tailnet (hermes-gatekeeper's install and move-port). */
+export const GATEKEEPER_PORT = 8446;
+
+/**
+ * The Gatekeeper URL to offer before pairing: the bridge's own machine, on Gatekeeper's port.
+ * Empty when the bridge URL isn't set or isn't a URL.
+ */
+export function defaultGatekeeperUrl(bridgeUrl: string | undefined | null): string {
+  try {
+    const u = new URL(String(bridgeUrl || "").trim());
+    if (u.protocol !== "wss:" && u.protocol !== "ws:") return "";
+    return `${u.protocol === "wss:" ? "https" : "http"}://${u.hostname}:${GATEKEEPER_PORT}`;
+  } catch {
+    return "";
+  }
+}
+
 export function normalizeGatekeeperUrl(raw: string): string | null {
   try {
     const u = new URL(raw.trim());

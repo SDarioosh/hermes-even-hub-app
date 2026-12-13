@@ -158,10 +158,12 @@ the bridge is offline.
 
 Gatekeeper is off until paired. Unpaired, the app opens no Gatekeeper connection and makes no
 request; paired but not running, it retries quietly in the background. Either way the bridge,
-Hermes's own cards and their answers work exactly as before. To pair, enter Gatekeeper's URL
-(`https://<machine>.<tailnet>.ts.net:8444`), tap Pair, and approve the six-digit code in
-Gatekeeper's web app or with `sudo hermes-gatekeeper pair <code>`. The package must also be
-built with that URL (see Packaging).
+Hermes's own cards and their answers work exactly as before. To pair, open the Gatekeeper
+section on the phone: the URL is filled in for the bridge's machine on port 8446
+(`https://<machine>.<tailnet>.ts.net:8446`, change it if Gatekeeper is elsewhere). Tap Pair,
+and approve the six-digit code in Gatekeeper's web app on a device that's already paired, or
+with `sudo hermes-gatekeeper pair <code>`. The section then shows Connected, and Forget on this
+phone unpairs. The package must allow that URL too (see Packaging).
 
 ### Chat menu
 
@@ -268,11 +270,14 @@ hermes.ehpk -m "<what changed>"` after bumping `version` in `app.json`). The pac
 to run if `VITE_BRIDGE_TOKEN` or `VITE_BRIDGE_AUTOCONNECT` is set, so neither ends up in the
 package. During development, `evenhub qr` loads the dev server instead.
 
-To use Gatekeeper, add its URL as a second argument (or set `GATEKEEPER_URL`), so its
-`https://` and `wss://` origins are whitelisted too. Left out, the package is exactly as before:
+The package also allows Gatekeeper's `https://` and `wss://` origins on the bridge's machine at
+port 8446, so pairing works without repacking. Until you pair, the app never connects there.
+If Gatekeeper is on another machine or port, give its URL as a second argument (or set
+`GATEKEEPER_URL`), or give `off` to leave it out:
 
 ```bash
-npm run pack -- wss://<machine>.<tailnet>.ts.net:8443 https://<machine>.<tailnet>.ts.net:8444
+npm run pack -- wss://<machine>.<tailnet>.ts.net:8443 https://<machine>.<tailnet>.ts.net:8446
+npm run pack -- wss://<machine>.<tailnet>.ts.net:8443 off
 ```
 
 ## References

@@ -1,14 +1,15 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { createPublicKey, verify } from "node:crypto";
 import {
-  GATEKEEPER_TITLE, GK_PREFIX, GatekeeperClient, STORE_KEYS, cardToPrompt, isGatekeeperPrompt, normalizeGatekeeperUrl,
+  GATEKEEPER_TITLE, GK_PREFIX, GatekeeperClient, STORE_KEYS, cardToPrompt, defaultGatekeeperUrl, isGatekeeperPrompt,
+  normalizeGatekeeperUrl,
   type GatekeeperCard, type KeyStore,
 } from "../src/net/gatekeeper";
 import { addGatekeeperPrompt, dropPrompt, reduce, type AppState } from "../src/state/store";
 import { dispatch } from "../src/input/dispatch";
 import { buildPromptView, choiceRowId } from "../src/ui/prompt";
 import { promptReply, type Prompt, type ServerMsg } from "../src/protocol";
-import { networkWhitelist } from "../scripts/whitelist.mjs";
+import { networkWhitelist, packGatekeeperUrl } from "../scripts/whitelist.mjs";
 import { online } from "./helpers";
 
 // ── fakes ────────────────────────────────────────────────────────────────────────────────
@@ -375,6 +376,26 @@ describe("with Gatekeeper paired and running", () => {
       "https://node.tailnet.ts.net:8444", "wss://node.tailnet.ts.net:8444",
     ]);
     expect(() => networkWhitelist("wss://node:8443", "ftp://x")).toThrow(/https/);
+  });
+
+  it("offers Gatekeeper on the bridge's machine at port 8446 before pairing", () => {
+    expect(defaultGatekeeperUrl("wss://superserver.tail052e8.ts.net:8444")).toBe("https://superserver.tail052e8.ts.net:8446");
+    expect(defaultGatekeeperUrl(" wss://node.tailnet.ts.net:8443/ws ")).toBe("https://node.tailnet.ts.net:8446");
+    expect(defaultGatekeeperUrl("ws://192.168.4.20:8765")).toBe("http://192.168.4.20:8446");
+    expect(defaultGatekeeperUrl("")).toBe("");
+    expect(defaultGatekeeperUrl(undefined)).toBe("");
+    expect(defaultGatekeeperUrl("https://node:8443")).toBe("");
+  });
+
+  it("pack allows Gatekeeper on the bridge's machine unless told otherwise", () => {
+    expect(packGatekeeperUrl("wss://node.tailnet.ts.net:8444")).toBe("https://node.tailnet.ts.net:8446");
+    expect(packGatekeeperUrl("wss://node.tailnet.ts.net:8444", "https://gk.tailnet.ts.net:9000"))
+      .toBe("https://gk.tailnet.ts.net:9000");
+    expect(packGatekeeperUrl("wss://node.tailnet.ts.net:8444", "off")).toBe("");
+    expect(packGatekeeperUrl("ws://localhost:8765")).toBe("");
+    expect(networkWhitelist("wss://node.tailnet.ts.net:8444", packGatekeeperUrl("wss://node.tailnet.ts.net:8444")).whitelist)
+      .toEqual(["wss://node.tailnet.ts.net:8444", "https://node.tailnet.ts.net:8444",
+        "https://node.tailnet.ts.net:8446", "wss://node.tailnet.ts.net:8446"]);
   });
 
   it("normalizes the Gatekeeper URL to its origin", () => {
