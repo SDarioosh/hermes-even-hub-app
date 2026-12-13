@@ -24,6 +24,9 @@ export interface GatekeeperCard {
   allow_label: string;
   danger: boolean;
   expires_at: number;
+  grant_type?: string;
+  /** What Hermes says the command does (Gatekeeper 0.x `purpose`). */
+  purpose?: string;
 }
 
 /** The app's storage (Even SDK local storage): strings only. */
@@ -70,16 +73,25 @@ export function isGatekeeperPrompt(p: Pick<Prompt, "source"> | null | undefined)
   return p?.source === "gatekeeper";
 }
 
-/** What the glasses show. Built only from Gatekeeper's own fields. */
+/**
+ * What the glasses show. Built only from Gatekeeper's own fields. A command card leads with
+ * Hermes' reason and what it says the command does; the exact command, Gatekeeper's own
+ * summary and what the answer is signed for, is under Read all.
+ */
 export function cardToPrompt(card: GatekeeperCard): Prompt {
-  const lines = [card.summary];
-  if (card.danger) lines.push("This gives Hermes full control of the server.");
-  if (card.reason) lines.push(`Hermes says: ${card.reason}`);
+  const said: string[] = [];
+  if (card.reason) said.push(`Hermes says: ${card.reason}`);
+  if (card.purpose) said.push(`What it does: ${card.purpose}`);
+  const command = card.grant_type === "run_command";
+  const lines = command
+    ? [...said, "Runs as root, once. Read all shows the command."]
+    : [card.summary, ...(card.danger ? ["This gives Hermes full control of the server."] : []), ...said];
   return {
     id: GK_PREFIX + card.id,
     kind: "approval",
     title: GATEKEEPER_TITLE,
     text: lines.join("\n"),
+    ...(command ? { more: `Command:\n${card.summary}` } : {}),
     choices: [{ id: "allow", label: card.allow_label || "Allow" }, { id: "deny", label: "Deny" }],
     source: "gatekeeper",
   };

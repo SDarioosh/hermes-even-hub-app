@@ -64,6 +64,11 @@ export interface Prompt {
    * a bridge frame can't pass itself off as a Gatekeeper card.
    */
   source?: "gatekeeper";
+  /**
+   * App-side only, never on the wire: text the card keeps for "Read all" alone (a Gatekeeper
+   * command card's exact command). A prompt with it always offers Read all.
+   */
+  more?: string;
 }
 
 export type ServerMsg =

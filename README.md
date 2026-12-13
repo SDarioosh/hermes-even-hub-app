@@ -152,7 +152,8 @@ Gatekeeper (`hermes-gatekeeper`) is a separate service that asks
 you before Hermes gets more access on its server (a LAN port, a folder, Docker). Once you pair
 it on the phone (Gatekeeper section, below the bridge settings), its requests show on the
 glasses as approval cards titled `Gatekeeper · Hermes asks`, with `Allow` and `Deny`, in the
-same queue as Hermes's own cards. Your answer is signed with a key kept on this phone and goes
+same queue as Hermes's own cards. A card for a root command leads with Hermes's reason and what
+it says the command does; `Read all` shows the exact command, which is what runs. Your answer is signed with a key kept on this phone and goes
 straight to Gatekeeper over its own connection, not through the bridge, so it also works while
 the bridge is offline.
 

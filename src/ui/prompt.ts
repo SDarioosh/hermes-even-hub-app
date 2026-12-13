@@ -51,7 +51,7 @@ export function rowChoice(rowId: string | undefined): string | null {
 
 /** Everything the prompt says, as the whole-text page shows it. */
 function fullText(p: Prompt): string {
-  if (p.kind === "approval") return `${p.title}:\n${p.text}`;
+  if (p.kind === "approval") return `${p.title}:\n${p.text}${p.more ? `\n\n${p.more}` : ""}`;
   const options = p.choices.map((c, i) => `${i + 1}. ${c.label}`);
   return [p.title, ...(p.text ? [p.text] : []), ...(options.length ? ["", ...options] : [])].join("\n");
 }
@@ -60,7 +60,7 @@ function fullText(p: Prompt): string {
 function cardText(p: Prompt): { text: string; whole: boolean } {
   const lines = wrapTextLines(p.kind === "approval" ? `${p.title}:\n${p.text}` : [p.title, p.text].filter(Boolean).join("\n"),
     PROMPT_TEXT_INNER_WIDTH);
-  if (lines.length <= PROMPT_TEXT_LINES) return { text: lines.join("\n"), whole: true };
+  if (lines.length <= PROMPT_TEXT_LINES) return { text: lines.join("\n"), whole: !p.more };
   const shown = lines.slice(0, PROMPT_TEXT_LINES);
   shown[shown.length - 1] = `${shown[shown.length - 1].replace(/\s*\S?$/, "")}…`;
   return { text: shown.join("\n"), whole: false };
