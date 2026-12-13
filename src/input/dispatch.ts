@@ -33,6 +33,7 @@ const enterSession = (s: AppState, active: string | null): AppState => {
   return {
     ...s, screen: "session", phase: "idle", stream: [], pending: null,
     turn: same ? s.turn : "idle",
+    background: same ? s.background : 0,
     scrollLine: null, queued: same ? s.queued : [],
     history: { loadingFor: active, failedFor: null },
     sessions: { ...s.sessions, active },
