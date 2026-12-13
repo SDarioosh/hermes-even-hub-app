@@ -1,5 +1,24 @@
 // The network whitelist pack.mjs writes into app.local.json. Kept apart so it can be tested.
 
+/** Gatekeeper's default port on the tailnet (hermes-gatekeeper's install and move-port). */
+export const GATEKEEPER_PORT = 8446;
+
+/**
+ * The Gatekeeper URL pack uses when none is given: the bridge's machine on Gatekeeper's port.
+ * "off" leaves Gatekeeper out of the package. Anything else is used as given.
+ */
+export function packGatekeeperUrl(bridgeRaw, given = "") {
+  if (String(given).trim().toLowerCase() === "off") return "";
+  if (given) return given;
+  try {
+    const u = new URL(bridgeRaw);
+    if (u.protocol !== "wss:") return "";
+    return `https://${u.hostname}:${GATEKEEPER_PORT}`;
+  } catch {
+    return "";
+  }
+}
+
 /**
  * Origins for the bridge URL (its ws(s) and http(s) forms) and, only when given, for the
  * optional Gatekeeper URL (https:// and wss://). Without a Gatekeeper URL the list is exactly
@@ -24,7 +43,7 @@ export function networkWhitelist(bridgeRaw, gatekeeperRaw = "") {
     try {
       gk = new URL(gatekeeperRaw);
     } catch {
-      throw new Error("GATEKEEPER_URL is not a URL, e.g. https://<machine>.<tailnet>.ts.net:8444");
+      throw new Error("GATEKEEPER_URL is not a URL, e.g. https://<machine>.<tailnet>.ts.net:8446");
     }
     if (!["https:", "http:"].includes(gk.protocol)) {
       throw new Error(`GATEKEEPER_URL must start with https:// (got ${gk.protocol}//).`);

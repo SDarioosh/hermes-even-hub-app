@@ -109,7 +109,7 @@ function gatekeeperBlock(state: GatekeeperPhoneState, actions: GatekeeperPhoneAc
     gatekeeperStatusText(state.status)));
   const body = el("div", "setup-help-body");
   const form = el("form", "setup-form");
-  const url = input("url", "Gatekeeper URL", state.url, "https://node.tailnet.ts.net:8444");
+  const url = input("url", "Gatekeeper URL", state.url, "https://node.tailnet.ts.net:8446");
   url.disabled = state.paired || state.status === "pairing";
   url.addEventListener("input", () => actions.onUrlInput(url.value));
   const row = el("div", "setup-actions");
