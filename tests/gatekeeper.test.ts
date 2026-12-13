@@ -309,33 +309,6 @@ describe("with Gatekeeper paired and running", () => {
     client.disconnect();
   });
 
-  it("a command card leads with Hermes' reason and purpose, and Read all shows the command", () => {
-    const ROOT: GatekeeperCard = {
-      ...CARD, id: "r7", grant_type: "run_command", reason: "Plex is stuck", purpose: "restarts Plex",
-      summary: "Run as root, once: /usr/bin/systemctl restart plex (stopped after 2 minutes)",
-      summary_hash: "h7", allow_label: "Run once", danger: true,
-    };
-    const p = cardToPrompt(ROOT);
-    expect(p.text).toBe("Hermes says: Plex is stuck\nWhat it does: restarts Plex\nRuns as root, once. Read all shows the command.");
-    expect(p.text).not.toContain("systemctl");
-    let s = { ...addGatekeeperPrompt(chat({ prompts: [] }), p), promptSince: 0 };
-    const view = buildPromptView(s)!;
-    // The front fits, but Read all is offered anyway, first, and shows the exact command.
-    expect(view.ids[0]).toBe(READ_ROW_ID);
-    expect(view.text).toContain("Hermes says: Plex is stuck");
-    expect(view.text).not.toContain("systemctl");
-    s = dispatch(s, "click", 0, view).state;
-    expect(s.screen).toBe("promptText");
-    const full = promptFullText(s);
-    expect(full).toContain("What it does: restarts Plex");
-    expect(full).toContain(`Command:\n${ROOT.summary}`.slice(0, 40));
-    expect(full).toContain("/usr/bin/systemctl restart plex");
-  });
-
-  it("other cards still lead with Gatekeeper's summary, and show a purpose when given", () => {
-    const p = cardToPrompt({ ...CARD, grant_type: "lan_port", purpose: "the admin page" });
-    expect(p.text.split("\n")).toEqual([CARD.summary, `Hermes says: ${CARD.reason}`, "What it does: the admin page"]);
-    expect(p.more).toBeUndefined();
   it("a root command card offers Allow root for 15m, with two taps, and sends window", async () => {
     const ROOT: GatekeeperCard = {
       ...CARD, id: "r9", summary: "Run as root: /home/hermes/apply.sh --restart", summary_hash: "h9",
@@ -387,6 +360,35 @@ describe("with Gatekeeper paired and running", () => {
     view = buildPromptView(s)!;
     expect(dispatch(s, "click", view.ids.indexOf(choiceRowId("deny")), view).effects)
       .toEqual([{ kind: "gatekeeper", id: "gk:r1", decision: "deny" }]);
+  });
+
+  it("a command card leads with Hermes' reason and purpose, and Read all shows the command", () => {
+    const ROOT: GatekeeperCard = {
+      ...CARD, id: "r7", grant_type: "run_command", reason: "Plex is stuck", purpose: "restarts Plex",
+      summary: "Run as root, once: /usr/bin/systemctl restart plex (stopped after 2 minutes)",
+      summary_hash: "h7", allow_label: "Run once", danger: true,
+    };
+    const p = cardToPrompt(ROOT);
+    expect(p.text).toBe("Hermes says: Plex is stuck\nWhat it does: restarts Plex\nRuns as root, once. Read all shows the command.");
+    expect(p.text).not.toContain("systemctl");
+    let s = { ...addGatekeeperPrompt(chat({ prompts: [] }), p), promptSince: 0 };
+    const view = buildPromptView(s)!;
+    // The front fits, but Read all is offered anyway, first, and shows the exact command.
+    expect(view.ids[0]).toBe(READ_ROW_ID);
+    expect(view.text).toContain("Hermes says: Plex is stuck");
+    expect(view.text).not.toContain("systemctl");
+    s = dispatch(s, "click", 0, view).state;
+    expect(s.screen).toBe("promptText");
+    const full = promptFullText(s);
+    expect(full).toContain("What it does: restarts Plex");
+    expect(full).toContain(`Command:\n${ROOT.summary}`.slice(0, 40));
+    expect(full).toContain("/usr/bin/systemctl restart plex");
+  });
+
+  it("other cards still lead with Gatekeeper's summary, and show a purpose when given", () => {
+    const p = cardToPrompt({ ...CARD, grant_type: "lan_port", purpose: "the admin page" });
+    expect(p.text.split("\n")).toEqual([CARD.summary, `Hermes says: ${CARD.reason}`, "What it does: the admin page"]);
+    expect(p.more).toBeUndefined();
   });
 
   it("the bridge's hello.ok keeps Gatekeeper's cards", () => {
