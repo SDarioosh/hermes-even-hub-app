@@ -8,6 +8,7 @@ import { READ_ROW_ID, SPEAK_ROW_ID, SKIP_CHOICE, promptPages, rowChoice } from "
 import { scrollDownLine, scrollUpLine } from "../ui/stream";
 import { MODEL_ROW_ID, MORE_ROW_ID, PROFILE_ROW_ID, NEWER_ROW_ID, NEW_IN_PROJECT_ROW_ID, OFFLINE_ROW_ID, buildListView, buildProjectView, rowProject } from "../ui/views";
 import { threadItems } from "../ui/quiet";
+import { WINDOW_CHOICE, WINDOW_SURE_CHOICE, armWindow, type GatekeeperDecision } from "../net/gatekeeper";
 
 export type Gesture = "click" | "doubleClick" | "scrollUp" | "scrollDown" | "longPress" | "longRelease";
 
@@ -19,7 +20,7 @@ export type Effect =
   /** Reconnect to the bridge now instead of waiting out the backoff. */
   | { kind: "reconnect" }
   /** Answer a Gatekeeper card: signed and sent on Gatekeeper's own socket, never the bridge's. */
-  | { kind: "gatekeeper"; id: string; decision: "allow" | "deny" };
+  | { kind: "gatekeeper"; id: string; decision: GatekeeperDecision };
 
 export interface DispatchResult { state: AppState; effects: Effect[]; }
 
@@ -176,10 +177,16 @@ function dispatchPrompt(s: AppState, g: Gesture, index?: number, shown?: ListSna
   if (choice === null) return { state: s, effects: [] };
   if (p.source === "gatekeeper") {
     // Gatekeeper has its own connection: the bridge being down doesn't stop this answer.
-    if (choice !== "allow" && choice !== "deny") return { state: s, effects: [] };
+    if (choice === WINDOW_CHOICE) {
+      // "Allow root for …" covers commands not shown yet, so the first tap only asks for a second.
+      return { state: { ...s, prompts: s.prompts.map((x) => (x.id === p.id ? armWindow(x) : x)) }, effects: [] };
+    }
+    const decision: GatekeeperDecision | null = choice === WINDOW_SURE_CHOICE ? "window"
+      : choice === "allow" || choice === "deny" ? choice : null;
+    if (!decision) return { state: s, effects: [] };
     return {
       state: showNextPrompt({ ...dropPrompt(s, p.id), scrollLine: null }),
-      effects: [{ kind: "gatekeeper", id: p.id, decision: choice }],
+      effects: [{ kind: "gatekeeper", id: p.id, decision }],
     };
   }
   if (!isConnected(s)) return reconnect(s);

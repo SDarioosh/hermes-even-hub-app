@@ -27,6 +27,9 @@ export interface GatekeeperCard {
   grant_type?: string;
   /** What Hermes says the command does (Gatekeeper 0.x `purpose`). */
   purpose?: string;
+  /** A root command card's "Allow root for …" choice: its length in seconds (0 or unset: none). */
+  window?: number;
+  window_label?: string;
 }
 
 /** The app's storage (Even SDK local storage): strings only. */
@@ -39,6 +42,8 @@ export interface KeyStore {
  * `off`: not paired, nothing runs. `connecting`, `connected`, `offline` (retrying).
  * `error: …`: something only the phone settings can fix (re-pair).
  */
+export type GatekeeperDecision = "allow" | "deny" | "window";
+
 export type GatekeeperStatus = "off" | "connecting" | "connected" | "offline" | `error: ${string}`;
 
 interface Deps {
@@ -55,6 +60,9 @@ interface Deps {
 export const GATEKEEPER_TITLE = "Gatekeeper · Hermes asks";
 /** App-side prompt ids carry this prefix, so they can never clash with the bridge's. */
 export const GK_PREFIX = "gk:";
+/** The "Allow root for …" choice, and the same choice after its first tap (it needs two). */
+export const WINDOW_CHOICE = "window";
+export const WINDOW_SURE_CHOICE = "window_sure";
 export const STORE_KEYS = { url: "gatekeeper.url", device: "gatekeeper.device", key: "gatekeeper.key" } as const;
 
 const PING_MS = 15_000;
@@ -92,8 +100,29 @@ export function cardToPrompt(card: GatekeeperCard): Prompt {
     title: GATEKEEPER_TITLE,
     text: lines.join("\n"),
     ...(command ? { more: `Command:\n${card.summary}` } : {}),
-    choices: [{ id: "allow", label: card.allow_label || "Allow" }, { id: "deny", label: "Deny" }],
+    choices: [
+      { id: "allow", label: card.allow_label || "Allow" },
+      // A root command card also offers "Allow root for 15m", as the web app does.
+      ...(windowSeconds(card) ? [{ id: WINDOW_CHOICE, label: card.window_label || "Allow root for a while" }] : []),
+      { id: "deny", label: "Deny" },
+    ],
     source: "gatekeeper",
+  };
+}
+
+function windowSeconds(card: GatekeeperCard): number {
+  const w = Number(card.window);
+  return Number.isFinite(w) && w > 0 ? w : 0;
+}
+
+/**
+ * The card after a first tap on "Allow root for …". That choice lets every root command Hermes
+ * asks for next run without a card, so it takes a second tap, as in Gatekeeper's web app.
+ */
+export function armWindow(p: Prompt): Prompt {
+  return {
+    ...p,
+    choices: p.choices.map((c) => (c.id === WINDOW_CHOICE ? { id: WINDOW_SURE_CHOICE, label: `Tap again: ${c.label}` } : c)),
   };
 }
 
@@ -409,10 +438,11 @@ export class GatekeeperClient {
   }
 
   /**
-   * The wearer tapped Allow or Deny on a Gatekeeper card. Allow uses the length Gatekeeper
-   * offered. Resolves false when the answer could not be sent (offline, card gone). Never throws.
+   * The wearer tapped Allow, Deny or "Allow root for …" (`window`) on a Gatekeeper card. Allow
+   * uses the length Gatekeeper offered. Resolves false when the answer could not be sent
+   * (offline, card gone). Never throws.
    */
-  async answer(promptId: string, decision: "allow" | "deny"): Promise<boolean> {
+  async answer(promptId: string, decision: GatekeeperDecision): Promise<boolean> {
     if (!this.owns(promptId)) return false;
     const id = promptId.slice(GK_PREFIX.length);
     const c = this.cards.get(id)!;
