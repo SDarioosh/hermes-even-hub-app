@@ -12,7 +12,9 @@ import type { StreamItem } from "../state/store";
  *
  * A turn that is over but ended on a tool call never got its answer (it was stopped, as
  * by "send now"): its narration would read like the answer, so it shows STOPPED instead.
- * `lastTurnRunning` says the newest turn is still going, so its narration stays.
+ * `lastTurnRunning` says the newest turn is still going, so its narration stays. A turn that
+ * ended on a tool while subagents or background processes still run was not stopped either:
+ * the caller counts that as running.
  */
 export const STOPPED_TEXT = "(stopped)";
 
@@ -50,8 +52,10 @@ export function quietThread(items: StreamItem[], lastTurnRunning = false): Strea
  * The thread as drawn (before a transcript under review): the quiet thread, then the
  * messages queued to run after the current turn. Scrolling measures this same list.
  */
-export function threadItems(s: { stream: StreamItem[]; queued: string[]; turn?: string }): StreamItem[] {
-  const thread = quietThread(s.stream, s.turn !== undefined && s.turn !== "idle");
+export function threadItems(
+  s: { stream: StreamItem[]; queued: string[]; turn?: string; background?: number },
+): StreamItem[] {
+  const thread = quietThread(s.stream, (s.turn !== undefined && s.turn !== "idle") || (s.background ?? 0) > 0);
   const queued: StreamItem[] = s.queued.map((text) => ({ kind: "user", text, queued: true }));
   return queued.length ? [...thread, ...queued] : thread;
 }

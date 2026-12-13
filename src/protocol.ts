@@ -77,6 +77,11 @@ export type ServerMsg =
   | { t: "tool.start"; name: string; label?: string; emoji?: string }
   | { t: "tool.end"; name: string; ok: boolean }
   | { t: "turn.done" }
+  /**
+   * How many subagents / background processes Hermes still runs for the open chat (bridge
+   * caps.background): a turn can end right after starting them, and the chat is not idle.
+   */
+  | { t: "background"; n: number }
   /** The messages waiting behind the running turn (bridge caps.queue). */
   | { t: "queue"; items: string[] }
   /**
@@ -106,6 +111,7 @@ const SERVER_TYPES = new Set([
   "tool.start",
   "tool.end",
   "turn.done",
+  "background",
   "queue",
   "turn.start",
   "models",
@@ -120,9 +126,10 @@ const SERVER_TYPES = new Set([
 
 /**
  * What this app can draw: prompt cards, and turns started on another surface (`live`: the bridge
- * streams them as `turn.start` with `from`, instead of reloading the chat when they end).
+ * streams them as `turn.start` with `from`, instead of reloading the chat when they end), and
+ * `background`: the chat has subagents or background processes running after its turn ended.
  */
-export const CLIENT_CAPS = { prompts: true, live: true } as const;
+export const CLIENT_CAPS = { prompts: true, live: true, background: true } as const;
 
 export const hello = (token: string, device: string) =>
   JSON.stringify({ t: "hello", token, device, caps: CLIENT_CAPS });

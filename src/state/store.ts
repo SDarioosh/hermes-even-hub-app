@@ -22,6 +22,8 @@ export interface AppState {
   stream: StreamItem[];
   pending: { transcript: string } | null;
   turn: Turn;
+  /** Subagents / background processes still running for the open chat after its turn ended (bridge caps.background). */
+  background: number;
   scrollLine: number | null; // null = follow the newest lines; number = wrapped line the held window starts at
   /** The bridge supports models.list / model.set (hello.ok caps.models). */
   modelsSupported: boolean;
@@ -123,6 +125,7 @@ export function initialState(): AppState {
     stream: [],
     pending: null,
     turn: "idle",
+    background: 0,
     scrollLine: null,
     modelsSupported: false,
     models: { loaded: false, current: null, providers: [], note: "", provider: null, switching: false, requested: null, failed: "" },
@@ -262,6 +265,8 @@ export function reduce(s: AppState, m: ServerMsg): AppState {
         history: resync ? { loadingFor: s.sessions.active, failedFor: null } : s.history,
         // Busy after a reconnect: say so even if this screen had lost track of the turn.
         turn: m.busy ? (s.turn === "idle" ? "working" : s.turn) : "idle",
+        // The reload after a reconnect (sessions.switch) makes the bridge say it again.
+        background: 0,
         modelsSupported: Boolean(m.caps && (m.caps as Record<string, unknown>).models),
         profilesSupported: Boolean(m.caps && (m.caps as Record<string, unknown>).profiles),
         // A switch in flight on the old socket will never be answered on this one.
@@ -358,6 +363,7 @@ export function reduce(s: AppState, m: ServerMsg): AppState {
     case "active":
       return {
         ...s,
+        background: m.id === s.sessions.active ? s.background : 0,
         sessions: { ...s.sessions, active: m.id },
         history: { loadingFor: m.id, failedFor: null },
       };
@@ -392,6 +398,8 @@ export function reduce(s: AppState, m: ServerMsg): AppState {
       return { ...s, stream: patchTool(s.stream, m.name, m.ok) };
     case "turn.done":
       return { ...s, turn: "idle", stream: finishTools(s.stream) };
+    case "background":
+      return { ...s, background: Number.isFinite(m.n) && m.n > 0 ? Math.floor(m.n) : 0 };
     case "queue":
       return { ...s, queued: Array.isArray(m.items) ? m.items.filter((q) => typeof q === "string") : [] };
     case "turn.start": {
@@ -496,7 +504,8 @@ export function barText(s: AppState, now = Date.now()): string {
       if (s.prompts.length) return PROMPT_WAITING_TEXT;
       if (isReadOnly(s)) return READ_ONLY_TEXT;
       const waiting = s.queued.length ? ` · ${s.queued.length} queued` : "";
-      if (s.turn === "idle") return "ready";
+      // The turn is over but Hermes is still working (a subagent, a background process): not ready.
+      if (s.turn === "idle") return s.background > 0 ? `working in background…${waiting}` : "ready";
       // What Hermes is doing in a word or two, from this turn's items only (an earlier turn's
       // tool can't still be running); the tool's name and arguments stay off the glasses.
       for (let i = s.stream.length - 1; i >= 0; i--) {
