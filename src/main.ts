@@ -6,7 +6,7 @@ import {
   AUTO_SEND_MS, MAX_RECORDING_MS, addGatekeeperPrompt, autoSendEligible, connectionLost, dropPrompt, initialState, reduce,
   type AppState,
 } from "./state/store";
-import { GatekeeperClient, defaultGatekeeperUrl, normalizeGatekeeperUrl, type KeyStore } from "./net/gatekeeper";
+import { GatekeeperClient, defaultGatekeeperUrl, normalizeGatekeeperUrl, type GatekeeperDecision, type KeyStore } from "./net/gatekeeper";
 import {
   createLoadingStartup, createSetupStartup, showListPage, showLoadingPage, showPromptPage, showPromptTextPage,
   showSessionPage, shownThreadWindow,
@@ -319,7 +319,7 @@ async function boot(): Promise<void> {
   }
 
   /** An answer that couldn't be sent puts its card back, and the bar says why. */
-  async function answerGatekeeper(id: string, decision: "allow" | "deny"): Promise<void> {
+  async function answerGatekeeper(id: string, decision: GatekeeperDecision): Promise<void> {
     if (await gatekeeper.answer(id, decision)) return;
     const p = gatekeeper.promptFor(id);
     if (!p) return;

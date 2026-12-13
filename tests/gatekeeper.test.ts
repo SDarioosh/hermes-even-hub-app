@@ -309,6 +309,59 @@ describe("with Gatekeeper paired and running", () => {
     client.disconnect();
   });
 
+  it("a root command card offers Allow root for 15m, with two taps, and sends window", async () => {
+    const ROOT: GatekeeperCard = {
+      ...CARD, id: "r9", summary: "Run as root: /home/hermes/apply.sh --restart", summary_hash: "h9",
+      duration: 600, allow_label: "Run once", danger: true, window: 900, window_label: "Allow root for 15m",
+    };
+    const { client, prompts } = makeClient();
+    await pairFake(client);
+    const ws = FakeWS.opened[0];
+    ws.accept();
+    await settle();
+    ws.recv({ t: "gk.hello.ok", pending: [ROOT] });
+    await flush();
+    expect(prompts[0].choices).toEqual([
+      { id: "allow", label: "Run once" }, { id: "window", label: "Allow root for 15m" }, { id: "deny", label: "Deny" },
+    ]);
+
+    let s = { ...addGatekeeperPrompt(chat({ prompts: [] }), prompts[0]), promptSince: 0 };
+    let view = buildPromptView(s)!;
+    // The first tap only asks for a second: it covers commands not shown yet.
+    let r = dispatch(s, "click", view.ids.indexOf(choiceRowId("window")), view);
+    expect(r.effects).toEqual([]);
+    expect(r.state.screen).toBe("prompt");
+    expect(r.state.prompts[0].choices[1]).toEqual({ id: "window_sure", label: "Tap again: Allow root for 15m" });
+    s = r.state;
+    view = buildPromptView(s)!;
+    expect(view.ids).not.toContain(choiceRowId("window"));
+    r = dispatch(s, "click", view.ids.indexOf(choiceRowId("window_sure")), view);
+    expect(r.effects).toEqual([{ kind: "gatekeeper", id: "gk:r9", decision: "window" }]);
+    expect(r.state.prompts).toEqual([]);
+
+    expect(await client.answer("gk:r9", "window")).toBe(true);
+    expect(JSON.parse(ws.frames()[1].payload)).toMatchObject({ t: "gk.answer", request_id: "r9", decision: "window", summary_hash: "h9" });
+    client.disconnect();
+  });
+
+  it("a card without a window (or a bad one) offers only Allow and Deny", () => {
+    expect(cardToPrompt(CARD).choices.map((c) => c.id)).toEqual(["allow", "deny"]);
+    for (const window of [0, -5, NaN, "900" as unknown as number]) {
+      const ids = cardToPrompt({ ...CARD, window, window_label: "x" }).choices.map((c) => c.id);
+      expect(ids).toEqual(typeof window === "string" ? ["allow", "window", "deny"] : ["allow", "deny"]);
+    }
+  });
+
+  it("an Allow or Deny tap after arming the window still sends that answer", () => {
+    const p = cardToPrompt({ ...CARD, window: 900, window_label: "Allow root for 15m" });
+    let s = { ...addGatekeeperPrompt(chat({ prompts: [] }), p), promptSince: 0 };
+    let view = buildPromptView(s)!;
+    s = dispatch(s, "click", view.ids.indexOf(choiceRowId("window")), view).state;
+    view = buildPromptView(s)!;
+    expect(dispatch(s, "click", view.ids.indexOf(choiceRowId("deny")), view).effects)
+      .toEqual([{ kind: "gatekeeper", id: "gk:r1", decision: "deny" }]);
+  });
+
   it("the bridge's hello.ok keeps Gatekeeper's cards", () => {
     const gkPrompt = cardToPrompt(CARD);
     let s = addGatekeeperPrompt(chat(), gkPrompt);
