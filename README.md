@@ -112,7 +112,7 @@ States: `list → session(idle) → recording → transcribing → review → id
 | **Project** | scroll its chats | open a chat / `＋ New chat in <project>` / `< Back` | back to list |
 | **Model · providers** | scroll providers | open a provider's models / `< Back` | back to list |
 | **Model · models** | scroll models | **switch to that model** → list / `< Back` | back to list |
-| **Session · idle** | scroll chat history | tap shows Hermes's question when it is waiting on you; **press and hold records** (a tap alone does nothing) | back to list (a running reply carries on; reopening the chat shows it still working) |
+| **Session · idle** | scroll chat history | tap shows Hermes's question when it is waiting on you, or **sends the most recently queued message now** (bridge `caps.queueNow`); **press and hold records** (a tap alone does nothing) | back to list (a running reply carries on; reopening the chat shows it still working) |
 | **Session · recording** | — | held: **let go** to stop → transcribe → review (a tap is ignored); a spoken answer to a card is still tap to stop | cancel recording → idle |
 | **Session · review** | ↓ = **discard** (tap to record again) | **send** to Hermes now (**queue** it while Hermes is answering); with no tap it **sends itself after 5 s** | **send now** (stops the running turn and goes next) |
 | **Approval / question card** | scroll the answers | **answer** with the highlighted row (`Read all` opens the whole text; `Speak an answer` records one) | back to the chat (the question keeps waiting) |
@@ -221,7 +221,7 @@ what's happening now:
 | `thinking…` | turn sent, before first token |
 | `running code…`, `browsing…`, … | a tool is active (named by what it does) |
 | `answering…` | Hermes is writing its reply |
-| `… · 2 queued` | messages waiting to run after this turn |
+| `… · 2 queued · tap = send now` | messages waiting to run after this turn; a tap sends the most recent one now |
 | `Hermes needs your answer · tap to see` | an approval or question is waiting |
 | `tap = answer · swipe↓ = discard` | a spoken answer to Hermes's question, awaiting confirm |
 
@@ -230,7 +230,10 @@ what's happening now:
 You can record while a turn is running. At review, a **tap queues** the message: it shows as
 `> (queued) …` and runs when the current turn ends. A **double tap sends it now**: the running
 turn stops and your message goes next, ahead of anything queued. The stopped turn shows
-`(stopped)` in place of its narration, which would otherwise read like an answer. The bridge holds the queue
+`(stopped)` in place of its narration, which would otherwise read like an answer. Queued by
+accident? **A tap in the chat sends the most recently queued message now** (bridge
+`caps.queueNow`): the status bar says `· 1 queued · tap = send now`, and the message goes next
+instead of waiting its turn. The bridge holds the queue
 (`hello.ok` → `caps.queue`), so it survives a reconnect; opening another chat drops it. An older
 bridge can't hold messages; usually it's a new one that is installed but not loaded yet,
 because Hermes wasn't restarted. Then opening a chat says `bridge out of date, restart Hermes`,

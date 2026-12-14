@@ -2,7 +2,7 @@ import {
   canQueue, currentPrompt, dropPrompt, isAnswering, isAuthFailed, isConnected, isHistoryUnavailable,
   isReadOnly, MIN_HOLD_MS, showNextPrompt, type AppState,
 } from "../state/store";
-import { modelSet, modelsList, profileSet, profilesList, promptReply, sessionsNew, sessionsSwitch, stopMsg, textMsg, sessionsList } from "../protocol";
+import { modelSet, modelsList, profileSet, profilesList, promptReply, queueNowMsg, sessionsNew, sessionsSwitch, stopMsg, textMsg, sessionsList } from "../protocol";
 import { MENU } from "../ui/render";
 import { READ_ROW_ID, SPEAK_ROW_ID, SKIP_CHOICE, promptPages, rowChoice } from "../ui/prompt";
 import { scrollDownLine, scrollUpLine } from "../ui/stream";
@@ -307,6 +307,16 @@ export function dispatch(s: AppState, g: Gesture, index?: number, shown?: ListSn
     if (g === "click" && s.prompts.length) return { state: { ...showNextPrompt(s), answering: null }, effects: [] };
     // A read-only chat: nothing to record into (the bar says so).
     if (g === "click" && isReadOnly(s)) return { state: s, effects: [] };
+    // Queued by accident: a tap sends the most recently queued message now (bridge
+    // caps.queueNow) — the running turn stops at its next check and it goes next, ahead of
+    // anything still waiting. A tap does nothing here without the cap, as before.
+    if (g === "click" && s.queueNowSupported && s.queued.length) {
+      const text = s.queued[s.queued.length - 1];
+      return {
+        state: { ...s, queued: [text, ...s.queued.slice(0, -1)] },
+        effects: [{ kind: "send", frame: queueNowMsg() }],
+      };
+    }
     // Holding the side records; letting go stops (see the recording phase). A tap no longer starts one.
     if (g === "longPress") {
       if (isHistoryUnavailable(s) || s.prompts.length || isReadOnly(s)) return { state: s, effects: [] };
