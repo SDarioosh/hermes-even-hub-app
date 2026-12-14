@@ -163,6 +163,12 @@ export const textMsg = (text: string, mode?: SendMode) =>
 
 export const stopMsg = () => JSON.stringify({ t: "stop" });
 
+/**
+ * `queue.now` (bridge caps.queueNow): the most recently queued message runs next instead of
+ * waiting its turn — the bridge answers it as a `text` with mode "now" would.
+ */
+export const queueNowMsg = () => JSON.stringify({ t: "queue.now" });
+
 export const modelsList = () => JSON.stringify({ t: "models.list" });
 
 export const modelSet = (provider: string, model: string) =>

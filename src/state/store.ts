@@ -39,6 +39,8 @@ export interface AppState {
   modelsPage: number;
   /** The bridge can hold messages until the running turn ends (hello.ok caps.queue). */
   queueSupported: boolean;
+  /** The bridge can send the most recently queued message now (hello.ok caps.queueNow). */
+  queueNowSupported: boolean;
   /** Messages waiting to run after the current turn, in order (the bridge's list). */
   queued: string[];
   /** When the current recording started (ms epoch); 0 when not recording. */
@@ -135,6 +137,7 @@ export function initialState(): AppState {
     listPage: 0,
     modelsPage: 0,
     queueSupported: false,
+    queueNowSupported: false,
     queued: [],
     recordingSince: 0,
     held: false,
@@ -272,6 +275,7 @@ export function reduce(s: AppState, m: ServerMsg): AppState {
         // A switch in flight on the old socket will never be answered on this one.
         profiles: s.profiles.switching ? { ...s.profiles, switching: false } : s.profiles,
         queueSupported: Boolean(m.caps && (m.caps as Record<string, unknown>).queue),
+        queueNowSupported: Boolean(m.caps && (m.caps as Record<string, unknown>).queueNow),
         // The bridge's queue survives a reconnect; a restarted bridge has none.
         queued: Array.isArray(m.queued) ? m.queued.filter((q) => typeof q === "string") : [],
         // A switch in flight on the old socket will never be answered on this one.
@@ -503,7 +507,10 @@ export function barText(s: AppState, now = Date.now()): string {
       if (isHistoryUnavailable(s)) return "chat not loaded · tap to retry";
       if (s.prompts.length) return PROMPT_WAITING_TEXT;
       if (isReadOnly(s)) return READ_ONLY_TEXT;
-      const waiting = s.queued.length ? ` · ${s.queued.length} queued` : "";
+      // With a message waiting, the bar also offers the recovery tap: send it now.
+      const waiting = s.queued.length
+        ? ` · ${s.queued.length} queued${s.queueNowSupported ? " · tap = send now" : ""}`
+        : "";
       // The turn is over but Hermes is still working (a subagent, a background process): not ready.
       if (s.turn === "idle") return s.background > 0 ? `working in background…${waiting}` : "ready";
       // What Hermes is doing in a word or two, from this turn's items only (an earlier turn's
