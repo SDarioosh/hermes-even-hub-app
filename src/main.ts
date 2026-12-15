@@ -74,7 +74,7 @@ async function boot(): Promise<void> {
   /** The phone's Gatekeeper section. Gatekeeper is optional: unpaired, nothing of it runs. */
   let gk: GatekeeperPhoneState = { url: "", paired: false, status: "off", open: false };
   let gkPairing: AbortController | null = null;
-  let sessionsRetryTimer: ReturnType<typeof setInterval> | undefined;
+  let sessionsRetryTimer: ReturnType<typeof setTimeout> | undefined;
 
   if (glassesView === "list") {
     await createLoadingStartup(bridge);
@@ -220,20 +220,33 @@ async function boot(): Promise<void> {
     }));
   };
 
+  /**
+   * Ask for the chat list again until it comes: after 2 s, then waiting twice as long each time
+   * up to a minute, so a bridge that never answers isn't asked every 2 s all day.
+   */
   const startSessionsRetry = (): void => {
     if (sessionsRetryTimer) return;
-    sessionsRetryTimer = setInterval(() => {
-      if (helloOk && !state.sessionsLoaded) client.send(sessionsList());
-    }, 2000);
+    let wait = 2000;
+    const again = (): void => {
+      sessionsRetryTimer = setTimeout(() => {
+        if (helloOk && !state.sessionsLoaded) client.send(sessionsList());
+        wait = Math.min(wait * 2, 60_000);
+        again();
+      }, wait);
+    };
+    again();
   };
 
   const stopSessionsRetry = (): void => {
-    clearInterval(sessionsRetryTimer);
+    clearTimeout(sessionsRetryTimer);
     sessionsRetryTimer = undefined;
   };
 
   const client = new BridgeClient({
     onMessage: (m) => {
+      // The phone's radio is awake for this frame: Gatekeeper checks its own connection now,
+      // if that is due, so the two connections don't wake the phone separately.
+      gatekeeper.nudge();
       state = reduce(state, m);
       scheduleRender(state);
       if (m.t === "hello.ok") {
@@ -264,6 +277,18 @@ async function boot(): Promise<void> {
     onStatus: setStatus,
   });
   const capture = createCapture(bridge, client);
+
+  /**
+   * Check both connections now: the app came back to the front, or the phone's network changed.
+   * Lets them retry rarely while nothing happens, and still come back at once when it matters.
+   */
+  const wakeConnections = (): void => {
+    client.wake();
+    gatekeeper.wake();
+  };
+  window.addEventListener("online", wakeConnections);
+  const netInfo = (navigator as { connection?: EventTarget }).connection;
+  netInfo?.addEventListener?.("change", wakeConnections);
 
   // Gatekeeper (optional, src/net/gatekeeper.ts): its own socket, its own storage keys, and
   // nothing shared with the bridge client above. Unpaired, connect() opens nothing.
@@ -458,6 +483,8 @@ async function boot(): Promise<void> {
     if (torn) return;
     torn = true;
     off();
+    window.removeEventListener("online", wakeConnections);
+    netInfo?.removeEventListener?.("change", wakeConnections);
     clearTimeout(switchTimer);
     clearInterval(ticker);
     void capture.stop();
@@ -470,6 +497,10 @@ async function boot(): Promise<void> {
   const off = bridge.onEvenHubEvent((e) => {
     capture.handleEvent(e);
     const et = e.sysEvent?.eventType ?? e.listEvent?.eventType ?? e.textEvent?.eventType;
+    if (et === OsEventTypeList.FOREGROUND_ENTER_EVENT) {
+      wakeConnections();
+      return;
+    }
     if (et === OsEventTypeList.FOREGROUND_EXIT_EVENT) {
       if (profile) fireAndForget(updateActiveSession(bridge, profile, state.sessions.active ?? ""));
       // Leaving the app must not leave the microphone streaming in the background.

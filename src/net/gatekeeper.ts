@@ -65,8 +65,21 @@ export const WINDOW_CHOICE = "window";
 export const WINDOW_SURE_CHOICE = "window_sure";
 export const STORE_KEYS = { url: "gatekeeper.url", device: "gatekeeper.device", key: "gatekeeper.key" } as const;
 
-const PING_MS = 15_000;
-const WATCHDOG_MS = 45_000;
+/**
+ * How often an idle connection is checked with a `gk.ping` when nothing else does it. Mostly the
+ * ping goes out with the bridge's own check-in instead (see nudge()), so the phone's radio and
+ * Tailscale wake once for both connections. Each wake keeps Tailscale busy for about 45 s, so a
+ * ping every 15 s kept it from ever resting.
+ */
+export const GK_PING_MS = 240_000;
+/** A `gk.ping` that gets nothing back within this long means the socket is dead. */
+export const GK_PONG_WAIT_MS = 20_000;
+/** nudge() pings only if the last ping is at least this old. */
+export const GK_NUDGE_GAP_MS = 180_000;
+/** Gatekeeper sends its challenge as soon as the socket opens: none by then means it isn't Gatekeeper. */
+export const GK_CHALLENGE_WAIT_MS = 15_000;
+/** Reconnect waits double from 0.5 s up to this (each attempt is a TLS handshake over Tailscale). */
+export const GK_RETRY_MAX_MS = 5 * 60_000;
 const enc = new TextEncoder();
 
 function b64url(buf: ArrayBuffer | Uint8Array): string {
@@ -168,8 +181,11 @@ export class GatekeeperClient {
   private alive = false;
   private delay = 500;
   private timer?: ReturnType<typeof setTimeout>;
-  private watchdog?: ReturnType<typeof setInterval>;
+  private pingTimer?: ReturnType<typeof setTimeout>;
+  private pongTimer?: ReturnType<typeof setTimeout>;
+  private challengeTimer?: ReturnType<typeof setTimeout>;
   private lastRecv = 0;
+  private lastPing = 0;
   private keys?: CryptoKeyPair;
   private cards = new Map<string, GatekeeperCard>();
   private status: GatekeeperStatus = "off";
@@ -312,11 +328,17 @@ export class GatekeeperClient {
     this.setStatus("off");
   }
 
+  private clearSocketTimers(): void {
+    clearTimeout(this.pingTimer);
+    clearTimeout(this.pongTimer);
+    clearTimeout(this.challengeTimer);
+    this.pingTimer = this.pongTimer = this.challengeTimer = undefined;
+  }
+
   private closeSocket(): void {
     clearTimeout(this.timer);
     this.timer = undefined;
-    clearInterval(this.watchdog);
-    this.watchdog = undefined;
+    this.clearSocketTimers();
     const ws = this.ws;
     this.ws = undefined;
     try { if (ws && ws.readyState !== 3) ws.close(); } catch { /* already gone */ }
@@ -328,12 +350,57 @@ export class GatekeeperClient {
     for (const id of ids) this.d.onDone(GK_PREFIX + id, status);
   }
 
-  private retry(): void {
+  private retry(status: GatekeeperStatus = "offline"): void {
     if (!this.alive) return;
-    this.setStatus("offline");
+    this.setStatus(status);
     clearTimeout(this.timer);
     this.timer = setTimeout(() => this.open(), this.delay);
-    this.delay = Math.min(this.delay * 2, 8000);
+    this.delay = Math.min(this.delay * 2, GK_RETRY_MAX_MS);
+  }
+
+  /** Send a `gk.ping` now, and drop the socket if nothing comes back. */
+  private ping(): void {
+    const ws = this.ws;
+    if (!ws || ws.readyState !== 1) return;
+    this.lastPing = Date.now();
+    try { ws.send(JSON.stringify({ t: "gk.ping" })); } catch { /* onclose follows */ }
+    clearTimeout(this.pongTimer);
+    this.pongTimer = setTimeout(() => {
+      this.pongTimer = undefined;
+      if (this.ws === ws && this.lastRecv < this.lastPing) { try { ws.close(); } catch { /* gone */ } }
+    }, GK_PONG_WAIT_MS);
+    this.schedulePing();
+  }
+
+  /** The fallback check, for when nothing nudges this client (the bridge is down or quiet). */
+  private schedulePing(): void {
+    clearTimeout(this.pingTimer);
+    this.pingTimer = setTimeout(() => { this.pingTimer = undefined; this.ping(); }, GK_PING_MS);
+  }
+
+  /**
+   * The phone's radio is awake anyway (the bridge connection just got a frame): check this
+   * connection now if its last check is a few minutes old, so both connections share one wake.
+   */
+  nudge(): void {
+    if (this.status !== "connected") return;
+    if (Date.now() - this.lastPing >= GK_NUDGE_GAP_MS) this.ping();
+  }
+
+  /**
+   * The app came back to the front, or the phone's network changed. Waiting to reconnect: try
+   * now. Connected and quiet for a while: check the connection with one ping.
+   */
+  wake(): void {
+    if (!this.alive) return;
+    if (!this.ws) {
+      clearTimeout(this.timer);
+      this.timer = undefined;
+      this.delay = 500;
+      this.open();
+      return;
+    }
+    if (this.status === "connected" && Date.now() - this.lastRecv > 30_000) this.ping();
   }
 
   private open(): void {
@@ -360,22 +427,27 @@ export class GatekeeperClient {
         this.setStatus(`error: ${err instanceof Error ? err.message : String(err)}`);
       });
     };
+    let notGatekeeper = false;
     ws.onopen = () => {
       if (this.ws !== ws) return;
       this.lastRecv = Date.now();
-      clearInterval(this.watchdog);
-      this.watchdog = setInterval(() => {
-        if (Date.now() - this.lastRecv > WATCHDOG_MS) { try { ws.close(); } catch { /* gone */ } }
-        else if (ws.readyState === 1) ws.send(JSON.stringify({ t: "gk.ping" }));
-      }, PING_MS);
+      clearTimeout(this.challengeTimer);
+      // Something answered at this address but never says it is Gatekeeper (an old pairing that
+      // points at the bridge's port, say): stop and retry slowly, rather than every few seconds.
+      this.challengeTimer = setTimeout(() => {
+        this.challengeTimer = undefined;
+        if (this.ws !== ws || this.status === "connected") return;
+        notGatekeeper = true;
+        this.delay = GK_RETRY_MAX_MS;
+        try { ws.close(); } catch { /* gone */ }
+      }, GK_CHALLENGE_WAIT_MS);
     };
     ws.onerror = () => { /* onclose follows */ };
     ws.onclose = () => {
       if (this.ws !== ws) return;
-      clearInterval(this.watchdog);
-      this.watchdog = undefined;
+      this.clearSocketTimers();
       this.ws = undefined;
-      this.retry();
+      this.retry(notGatekeeper ? "error: no Gatekeeper answered at this address; check its URL and port" : "offline");
     };
   }
 
@@ -384,11 +456,16 @@ export class GatekeeperClient {
     try { f = JSON.parse(String(data)); } catch { return; }
     if (!f || typeof f.t !== "string") return;
     if (f.t === "gk.challenge" && typeof f.challenge === "string") {
+      clearTimeout(this.challengeTimer);
+      this.challengeTimer = undefined;
       const signed = await this.sign({ t: "gk.hello", challenge: f.challenge });
       if (this.ws === ws) ws.send(JSON.stringify({ t: "gk.hello", ...signed }));
     } else if (f.t === "gk.hello.ok") {
       this.delay = 500;
       this.setStatus("connected");
+      // hello.ok counts as a check: the next one is a few minutes away.
+      this.lastPing = Date.now();
+      this.schedulePing();
       // The pending list is the whole truth after a (re)connect: cards it lacks have ended.
       const pending: GatekeeperCard[] = Array.isArray(f.pending) ? f.pending.filter(isCard) : [];
       const keep = new Set(pending.map((c) => c.id));

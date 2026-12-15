@@ -72,7 +72,11 @@ export interface Prompt {
 }
 
 export type ServerMsg =
-  | { t: "hello.ok"; caps: Record<string, unknown>; active: string | null; busy?: boolean; queued?: string[]; prompts?: Prompt[] }
+  /**
+   * `heartbeat`: how often (seconds) the bridge sends its `ping` on this connection. The app keeps
+   * a silent socket for about two of them (bridges without it ping every 20 s).
+   */
+  | { t: "hello.ok"; caps: Record<string, unknown>; active: string | null; busy?: boolean; queued?: string[]; prompts?: Prompt[]; heartbeat?: number }
   | { t: "sessions"; items: SessionItem[]; active: string | null; projects?: ProjectItem[] }
   | { t: "active"; id: string }
   | { t: "history"; id: string; items: HistoryItem[]; ok?: boolean }
@@ -133,8 +137,10 @@ const SERVER_TYPES = new Set([
  * What this app can draw: prompt cards, and turns started on another surface (`live`: the bridge
  * streams them as `turn.start` with `from`, instead of reloading the chat when they end), and
  * `background`: the chat has subagents or background processes running after its turn ended.
+ * `heartbeat`: the app reads `hello.ok` `heartbeat` and waits that long for a ping, so the bridge
+ * may check in rarely (a frame every few minutes, not every 20 s, saves the phone's battery).
  */
-export const CLIENT_CAPS = { prompts: true, live: true, background: true } as const;
+export const CLIENT_CAPS = { prompts: true, live: true, background: true, heartbeat: true } as const;
 
 export const hello = (token: string, device: string) =>
   JSON.stringify({ t: "hello", token, device, caps: CLIENT_CAPS });
