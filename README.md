@@ -211,8 +211,8 @@ what's happening now:
 | Bar | Meaning |
 |-----|---------|
 | `ready` | session open, awaiting your tap |
-| `ready · 40%` | reading within the latest reply, 40% of the way down the chat |
-| `ready · history 16%` | scrolled up into older messages |
+| `ready · [####------] 40%` | reading the latest reply: 40% of that reply is behind the bottom of the screen |
+| `ready · history [##--------] 16%` | scrolled up into older messages: 16% of the whole chat |
 | `offline · tap to reconnect` | no bridge connection; a tap reconnects now |
 | `connecting…` | a reconnect is under way |
 | `● 0:07 recording · release to stop` | mic on, with how long; it stops by itself at 2:00 (and is transcribed), saying so for the last 15 s |
@@ -246,8 +246,10 @@ line**. The body always holds exactly one screen, and the app does the scrolling
 moves it 3 lines**, up or down, in one small upload (the glasses report every swipe on a
 screen that fits). Swipes in quick succession in one direction go further (3, 3, then 6 lines
 each), and a pause or a change of direction starts slow again. Reading down to the end of a
-long reply stops on its last screenful. The bar says how far down you are (`ready · 40%`) and
-adds `history` once you are above the latest reply (`ready · history 16%`).
+long reply stops on its last screenful. With no scrollbar, the bar shows where you are: inside
+the latest reply it counts that reply (`ready · [####------] 40%`, how much of this answer you
+have read); above it, in older messages, it says `history` and counts the whole chat. Nothing is
+shown while following or at the newest lines.
 
 While a long reply is still arriving, a screen you scrolled to stays as it is (the body is only
 redrawn when its own text changes). Following the newest lines keeps following, and a tap to

@@ -140,6 +140,25 @@ export function threadWindow(items: StreamItem[], scrollLine: number | null): Th
   return { startLine, endLine: startLine + count, totalLines: total, content };
 }
 
+/**
+ * Where a held screen sits, for the status bar (the body has no scrollbar of its own, since it
+ * holds exactly one screen). Inside the latest reply it is the share of THAT REPLY the screen's
+ * bottom has reached ("how much of this answer is left"); above it, in older messages, it is
+ * the share of the whole chat. null while following, and once the newest lines are on screen.
+ */
+export interface ReadingPosition { history: boolean; fraction: number }
+
+export function readingPosition(items: StreamItem[], scrollLine: number | null): ReadingPosition | null {
+  if (scrollLine === null) return null;
+  const w = threadWindow(items, scrollLine);
+  if (w.endLine >= w.totalLines) return null;
+  const from = followStartLine(items, w.totalLines);
+  const history = w.startLine < from;
+  const span = history ? w.totalLines : w.totalLines - from;
+  const done = history ? w.endLine : w.endLine - from;
+  return { history, fraction: Math.min(1, Math.max(0, done / span)) };
+}
+
 /** Lines a swipe moves: `streak` is how many swipes of this direction came just before it. */
 export function scrollStepLines(streak: number): number {
   return SCROLL_STEPS[Math.min(Math.max(streak, 0), SCROLL_STEPS.length - 1)];
