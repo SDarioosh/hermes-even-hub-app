@@ -157,11 +157,18 @@ describe("queue frames", () => {
 describe("long replies in the status bar", () => {
   const reply: StreamItem[] = [user("q"), said(Array.from({ length: 40 }, (_, i) => `line ${i + 1}`).join("\n"))];
   const s: AppState = { ...online(), screen: "session", phase: "idle", stream: reply };
-  it("scrolling inside the latest reply is not 'history'", () => {
-    expect(statusText({ ...s, scrollLine: 10 })).toBe("ready");
+  it("scrolling inside the latest reply is not 'history', but says how far down it is", () => {
+    expect(statusText({ ...s, scrollLine: 10 })).toBe("ready · 40%");
   });
   it("scrolling above it is", () => {
-    expect(statusText({ ...s, scrollLine: 0 })).toBe("ready · history");
+    expect(statusText({ ...s, scrollLine: 0 })).toBe("ready · history 16%");
+  });
+  it("says nothing at the newest lines, where there is nothing more below", () => {
+    expect(statusText({ ...s, scrollLine: 35 })).toBe("ready");
+    expect(statusText({ ...s, scrollLine: null })).toBe("ready");
+  });
+  it("still fits the one-line bar", () => {
+    expect(getTextWidth(statusText({ ...s, scrollLine: 0, notice: "x".repeat(200) }))).toBeLessThanOrEqual(568);
   });
 });
 

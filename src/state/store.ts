@@ -25,6 +25,8 @@ export interface AppState {
   /** Subagents / background processes still running for the open chat after its turn ended (bridge caps.background). */
   background: number;
   scrollLine: number | null; // null = follow the newest lines; number = wrapped line the held window starts at
+  /** The run of body swipes in one direction (up = -1, down = 1) the next swipe speeds up from. */
+  scrollRun: { dir: -1 | 1; at: number; streak: number } | null;
   /** The bridge supports models.list / model.set (hello.ok caps.models). */
   modelsSupported: boolean;
   models: ModelsState;
@@ -129,6 +131,7 @@ export function initialState(): AppState {
     turn: "idle",
     background: 0,
     scrollLine: null,
+    scrollRun: null,
     modelsSupported: false,
     models: { loaded: false, current: null, providers: [], note: "", provider: null, switching: false, requested: null, failed: "" },
     profilesSupported: false,

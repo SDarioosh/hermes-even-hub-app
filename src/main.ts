@@ -9,7 +9,7 @@ import {
 import { GatekeeperClient, defaultGatekeeperUrl, normalizeGatekeeperUrl, type GatekeeperDecision, type KeyStore } from "./net/gatekeeper";
 import {
   createLoadingStartup, createSetupStartup, showListPage, showLoadingPage, showPromptPage, showPromptTextPage,
-  showSessionPage, shownThreadWindow,
+  showSessionPage,
 } from "./ui/render";
 import { buildPromptView, promptFullText } from "./ui/prompt";
 import { loadingText, renderSession, buildListView, buildScreenView, isListScreen, type ListView } from "./ui/views";
@@ -422,7 +422,7 @@ async function boot(): Promise<void> {
     const wasSwitching = state.models.switching;
     const prevPage = pageKey(state);
     const shown = state.screen === "prompt" ? shownPrompt : shownList;
-    const r = dispatch(state, g, index, shown, shownThreadWindow(bridge)?.endLine);
+    const r = dispatch(state, g, index, shown);
     await applyResult(r, prevScreen, prevPage, wasSwitching);
   }
 

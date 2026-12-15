@@ -211,7 +211,8 @@ what's happening now:
 | Bar | Meaning |
 |-----|---------|
 | `ready` | session open, awaiting your tap |
-| `ready · history` | scrolled up into older messages |
+| `ready · 40%` | reading within the latest reply, 40% of the way down the chat |
+| `ready · history 16%` | scrolled up into older messages |
 | `offline · tap to reconnect` | no bridge connection; a tap reconnects now |
 | `connecting…` | a reconnect is under way |
 | `● 0:07 recording · release to stop` | mic on, with how long; it stops by itself at 2:00 (and is transcribed), saying so for the last 15 s |
@@ -241,17 +242,16 @@ and at review while Hermes answers the bar reads `can't queue · tap = send now`
 right away, and Hermes's `busy_input_mode` (by default, interrupt) decides what happens.
 
 The body follows the newest text, and a reply longer than the screen is shown **from its first
-line**: the glasses scroll down through it themselves (with their scrollbar), and a swipe past
-the bottom of what they hold brings in the next line, down to the end, where it stays.
-**Swipe up goes back a whole screen** (the old top line is now at the bottom, and a page never
-opens on the second half of a wrapped sentence); from there the glasses scroll down through it
-by themselves again. The bar adds `· history` once you are above the latest reply.
+line**. The body always holds exactly one screen, and the app does the scrolling: **each swipe
+moves it 3 lines**, up or down, in one small upload (the glasses report every swipe on a
+screen that fits). Swipes in quick succession in one direction go further (3, 3, then 6 lines
+each), and a pause or a change of direction starts slow again. Reading down to the end of a
+long reply stops on its last screenful. The bar says how far down you are (`ready · 40%`) and
+adds `history` once you are above the latest reply (`ready · history 16%`).
 
-While a long reply is still arriving, the body isn't redrawn for text below the screen (a
-redraw would snap the glasses' scroll back to the top on every chunk); swipe past the bottom
-of what they hold to bring in the rest. Scrolled up into older messages, you stay there as
-the reply arrives. Following the newest lines keeps following, and a tap to record jumps
-back to it.
+While a long reply is still arriving, a screen you scrolled to stays as it is (the body is only
+redrawn when its own text changes). Following the newest lines keeps following, and a tap to
+record jumps back to it.
 
 ## Voice Input
 

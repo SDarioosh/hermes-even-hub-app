@@ -1,8 +1,8 @@
-import { describe, it, expect } from "vitest";
+import { afterEach, describe, it, expect, vi } from "vitest";
 import { dispatch } from "../src/input/dispatch";
 import { type AppState } from "../src/state/store";
 import { sessionsNew, sessionsSwitch, textMsg, sessionsList } from "../src/protocol";
-import { THREAD_VIEWPORT_LINES, threadWindow } from "../src/ui/stream";
+import { SCROLL_BURST_MS, THREAD_VIEWPORT_LINES, scrollStepLines, threadWindow } from "../src/ui/stream";
 import { buildListView } from "../src/ui/views";
 import { online } from "./helpers";
 
@@ -194,6 +194,46 @@ describe("dispatch: session idle scrolling", () => {
     };
     const r = dispatch(s, "scrollUp");
     expect(r.state.scrollLine).toBeNull();
+  });
+});
+
+describe("dispatch: swipe speed", () => {
+  const long = (): AppState => ({ ...longSession(), stream: [{ kind: "user", text: Array.from({ length: 200 }, (_, i) => `line ${i + 1}`).join("\n") }], scrollLine: 100 });
+  afterEach(() => vi.useRealTimers());
+
+  it("every swipe moves the window, in either direction", () => {
+    let s = long();
+    for (let i = 0; i < 6; i++) {
+      const to = dispatch(s, "scrollUp").state;
+      expect(to.scrollLine).toBeLessThan(s.scrollLine!);
+      s = dispatch(to, "scrollDown").state;
+    }
+  });
+  it("swipes in quick succession move further, and a pause starts slow again", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(10_000);
+    let s = long();
+    const moved: number[] = [];
+    for (let i = 0; i < 5; i++) {
+      const before = s.scrollLine!;
+      s = dispatch(s, "scrollUp").state;
+      moved.push(before - s.scrollLine!);
+      vi.advanceTimersByTime(SCROLL_BURST_MS - 100);
+    }
+    expect(moved[0]).toBe(scrollStepLines(0));
+    expect(moved[4]).toBe(scrollStepLines(4));
+    expect(moved[4]).toBeGreaterThan(moved[0]);
+    vi.advanceTimersByTime(SCROLL_BURST_MS + 1);
+    const before = s.scrollLine!;
+    expect(before - dispatch(s, "scrollUp").state.scrollLine!).toBe(scrollStepLines(0));
+  });
+  it("reversing direction starts slow again", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(10_000);
+    let s = long();
+    for (let i = 0; i < 4; i++) { s = dispatch(s, "scrollUp").state; vi.advanceTimersByTime(100); }
+    const before = s.scrollLine!;
+    expect(dispatch(s, "scrollDown").state.scrollLine! - before).toBe(scrollStepLines(0));
   });
 });
 

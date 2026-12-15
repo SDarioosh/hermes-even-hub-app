@@ -2,11 +2,10 @@ import { describe, it, expect } from "vitest";
 import { getTextWidth } from "@evenrealities/pretext";
 import {
   THREAD_BODY_INNER_WIDTH,
-  THREAD_PAGE_UP_LINES,
+  SCROLL_STEPS,
+  scrollStepLines,
   THREAD_VIEWPORT_LINES,
   VIEWPORT_BYTE_BUDGET,
-  THREAD_LOAD_CHARS,
-  splitForUpload,
   byteLength,
   clampToBudget,
   followStartLine,
@@ -101,12 +100,12 @@ describe("threadWindow", () => {
     expect(threadWindow(items, null).content).toBe("> hi");
   });
 
-  it("holds a window that starts at scrollLine and runs past one screen", () => {
+  it("holds one screen that starts at scrollLine, so it fits and the firmware has nothing to scroll", () => {
     const w = threadWindow(numbered(20), 3);
     const shown = w.content.split("\n");
     expect(shown[0]).toBe(lineOf(4));
-    expect(shown.length).toBeGreaterThan(THREAD_VIEWPORT_LINES);
-    expect(w.endLine).toBe(3 + shown.length);
+    expect(shown).toHaveLength(THREAD_VIEWPORT_LINES);
+    expect(w.endLine).toBe(3 + THREAD_VIEWPORT_LINES);
   });
 
   it("treats a held line at or past the newest screenful as following", () => {
@@ -117,16 +116,15 @@ describe("threadWindow", () => {
 describe("scrolling", () => {
   const items = numbered(20);
   const tail = 20 - THREAD_VIEWPORT_LINES;
+  const [step] = SCROLL_STEPS;
 
-  it("swipe up from follow shows the screen above, its top line now at the bottom", () => {
-    expect(THREAD_PAGE_UP_LINES).toBe(THREAD_VIEWPORT_LINES - 1);
-    const up = scrollUpLine(items, null)!;
-    expect(up).toBe(tail - THREAD_PAGE_UP_LINES);
-    const shown = threadWindow(items, up).content.split("\n");
-    expect(shown[THREAD_VIEWPORT_LINES - 1]).toBe(lineOf(tail + 1));
+  it("swipe up from follow moves the screen up a step", () => {
+    expect(scrollUpLine(items, null)).toBe(tail - step);
+    const shown = threadWindow(items, tail - step).content.split("\n");
+    expect(shown[0]).toBe(lineOf(tail - step + 1));
   });
-  it("swipe up from a held window moves it another screen", () => {
-    expect(scrollUpLine(items, 9)).toBe(9 - THREAD_PAGE_UP_LINES);
+  it("swipe up from a held window moves it another step", () => {
+    expect(scrollUpLine(items, 9)).toBe(9 - step);
   });
   it("swipe up near the top stops at the first line", () => {
     expect(scrollUpLine(items, 2)).toBe(0);
@@ -134,24 +132,9 @@ describe("scrolling", () => {
   it("swipe up at the very top stays put", () => {
     expect(scrollUpLine(items, 0)).toBe(0);
   });
-  it("a screen opens on a full line, not the second half of a wrapped one", () => {
-    // 12 sentences that each wrap onto 2 lines: 24 lines, starts on even lines.
-    const wrapped: StreamItem[] = [{ kind: "user", text: Array.from({ length: 12 }, (_, i) =>
-      `Q${i + 1} point: the pipeline runs lint, unit tests and a canary before it promotes.`).join("\n") }];
-    const lines = threadWindow(wrapped, 0).content.split("\n");
-    expect(lines[1]).toBe("promotes."); // really wraps
-    const from = 15; // second half of sentence 8; a screen up lands on line 9, also a second half
-    const up = scrollUpLine(wrapped, from)!;
-    expect(up).toBe(10);
-    expect(threadWindow(wrapped, up).content.split("\n")[0]).toMatch(/^Q6 point/);
-  });
-  it("the last screenful doesn't open on a blank separator line either", () => {
-    // 7 lines from the end is the blank line before "> Q2".
-    const chat: StreamItem[] = [{ kind: "user", text: "Q1" }, { kind: "assistant", text: "A1" },
-      { kind: "user", text: "Q2" }, { kind: "assistant", text: "a\nb\nc\nd" }];
-    const w = threadWindow(chat, null);
-    expect(w.content.split("\n")[0]).toBe("> Q2");
-    expect(w.endLine).toBe(w.totalLines);
+  it("up and down are mirror images: the same step each way, so a swipe is never lost", () => {
+    const at = scrollUpLine(items, 9)!;
+    expect(scrollDownLine(items, at)).toBe(9);
   });
   it("a screen never opens on a blank separator line", () => {
     const chat: StreamItem[] = Array.from({ length: 8 }, (_, i) => [
@@ -164,12 +147,31 @@ describe("scrolling", () => {
       expect(all[at!]).not.toBe("");
     } while (at !== 0);
   });
-  it("a long chat is climbed a screen per swipe, not a line", () => {
+  it("the last screenful doesn't open on a blank separator line either", () => {
+    // 7 lines from the end is the blank line before "> Q2".
+    const chat: StreamItem[] = [{ kind: "user", text: "Q1" }, { kind: "assistant", text: "A1" },
+      { kind: "user", text: "Q2" }, { kind: "assistant", text: "a\nb\nc\nd" }];
+    const w = threadWindow(chat, null);
+    expect(w.content.split("\n")[0]).toBe("> Q2");
+    expect(w.endLine).toBe(w.totalLines);
+  });
+  it("a swipe up moves the same number of lines through wrapped text", () => {
+    const wrapped: StreamItem[] = [{ kind: "user", text: Array.from({ length: 12 }, (_, i) =>
+      `Q${i + 1} point: the pipeline runs lint, unit tests and a canary before it promotes.`).join("\n") }];
+    expect(threadWindow(wrapped, 0).content.split("\n")[1]).toBe("promotes."); // really wraps
+    expect(scrollUpLine(wrapped, 15)).toBe(15 - step);
+  });
+  it("a long chat is climbed a few lines per swipe, every swipe moving the window", () => {
     const long = numbered(60);
     let at: number | null = null;
     let swipes = 0;
-    while (at !== 0) { at = scrollUpLine(long, at); swipes++; }
-    expect(swipes).toBe(Math.ceil((60 - THREAD_VIEWPORT_LINES) / THREAD_PAGE_UP_LINES));
+    while (at !== 0) {
+      const to = scrollUpLine(long, at);
+      expect(to).not.toBe(at);
+      at = to;
+      swipes++;
+    }
+    expect(swipes).toBe(Math.ceil((60 - THREAD_VIEWPORT_LINES) / step));
   });
   it("swipe up on a thread that fits stays in follow mode", () => {
     expect(scrollUpLine(numbered(3), null)).toBeNull();
@@ -177,14 +179,47 @@ describe("scrolling", () => {
   it("swipe down while following does nothing", () => {
     expect(scrollDownLine(items, null)).toBeNull();
   });
-  it("swipe down at the bottom of a held window continues one line past its last screenful", () => {
+  it("swipe down moves the window a step, whatever is held", () => {
     const long = numbered(600);
-    const w = threadWindow(long, 0);
-    expect(w.endLine).toBeGreaterThan(THREAD_VIEWPORT_LINES);
-    expect(scrollDownLine(long, 0)).toBe(w.endLine - THREAD_VIEWPORT_LINES + 1);
+    expect(scrollDownLine(long, 100)).toBe(100 + step);
+    expect(scrollDownLine(long, 0)).toBe(step);
   });
   it("swipe down that reaches the newest screenful resumes follow", () => {
     expect(scrollDownLine(items, tail - 1)).toBeNull();
+    expect(scrollDownLine(items, tail - step)).toBeNull();
+  });
+
+  it("walking a 600-line chat down and back up never jumps more than the biggest step", () => {
+    const long = numbered(600);
+    const biggest = Math.max(...SCROLL_STEPS);
+    const seen: number[] = [];
+    let at: number | null = 0;
+    for (let i = 0; i < 400 && at !== null; i++) {
+      const to: number | null = scrollDownLine(long, at, scrollStepLines(i));
+      const from = threadWindow(long, at).startLine;
+      const next = threadWindow(long, to).startLine;
+      expect(next - from).toBeGreaterThan(0);
+      expect(next - from).toBeLessThanOrEqual(biggest);
+      seen.push(next);
+      at = to;
+    }
+    expect(at).toBeNull(); // arrived at the newest screenful, one step at a time
+    for (let i = 0; i < 400; i++) {
+      const to: number | null = scrollUpLine(long, at, scrollStepLines(i));
+      const from = threadWindow(long, at).startLine;
+      if (threadWindow(long, to).startLine === 0) break;
+      expect(from - threadWindow(long, to).startLine).toBeLessThanOrEqual(biggest);
+      at = to;
+    }
+  });
+});
+
+describe("swipe speed", () => {
+  it("a lone swipe moves a few lines; a run of them goes faster, up to a screen", () => {
+    expect(scrollStepLines(0)).toBe(SCROLL_STEPS[0]);
+    expect(scrollStepLines(SCROLL_STEPS.length + 5)).toBe(Math.max(...SCROLL_STEPS));
+    expect(Math.max(...SCROLL_STEPS)).toBeLessThanOrEqual(THREAD_VIEWPORT_LINES);
+    for (let i = 1; i < 8; i++) expect(scrollStepLines(i)).toBeGreaterThanOrEqual(scrollStepLines(i - 1));
   });
 });
 
@@ -207,10 +242,8 @@ describe("the SDK's silent byte limit", () => {
   it("keeps every window under the budget for wide non-ASCII text", () => {
     const stream = [{ kind: "assistant" as const, text: "日本語のとても長い返事。".repeat(60) }];
     const total = threadWindow(stream, null).totalLines;
-    for (const at of [null, 0, Math.floor(total / 2)]) {
-      for (const piece of splitForUpload(threadWindow(stream, at).content)) {
-        expect(byteLength(piece) + 1).toBeLessThanOrEqual(VIEWPORT_BYTE_BUDGET);
-      }
+    for (const at of [null, 0, Math.floor(total / 2), total]) {
+      expect(byteLength(threadWindow(stream, at).content)).toBeLessThanOrEqual(VIEWPORT_BYTE_BUDGET);
     }
   });
 
@@ -236,13 +269,13 @@ describe("a long reply reads from its first line", () => {
   const total = 42;
   const tail = total - THREAD_VIEWPORT_LINES;
 
-  it("following starts the window at the reply, scrollable down natively", () => {
+  it("following starts the window at the reply: one screen from its first line", () => {
     expect(replyStartLine(items)).toBe(2);
     expect(followStartLine(items)).toBe(2);
     const w = threadWindow(items, null);
     const shown = w.content.split("\n");
     expect(shown[0]).toBe(lineOf(1));
-    expect(shown.length).toBeGreaterThan(THREAD_VIEWPORT_LINES);
+    expect(shown).toHaveLength(THREAD_VIEWPORT_LINES);
   });
 
   it("a reply that fits under the question just shows the last screenful", () => {
@@ -266,19 +299,14 @@ describe("a long reply reads from its first line", () => {
     expect(scrollUpLine(items, null)).toBe(0);
   });
 
-  it("swipe down past the window's end keeps going, and holds the end instead of jumping back up", () => {
-    const long = reply(600);
-    const w = threadWindow(long, null);
-    expect(w.endLine).toBeLessThan(w.totalLines); // longer than the load cap
-    expect(scrollDownLine(long, null)).toBe(w.endLine - THREAD_VIEWPORT_LINES + 1);
-    const end = tailStartLine(w.totalLines);
-    expect(scrollDownLine(long, end - 1)).toBe(end);
-    expect(scrollDownLine(long, end)).toBe(end);
+  it("reading a reply down to its end holds the last screenful instead of jumping back to its first line", () => {
+    const end = tailStartLine(total);
+    expect(scrollDownLine(items, end - 1)).toBe(end);
+    expect(scrollDownLine(items, end)).toBe(end);
   });
 
-  it("swipe down when the reply window already reaches the end does nothing", () => {
-    expect(threadWindow(items, null).endLine).toBe(total);
-    expect(scrollDownLine(items, null)).toBeNull();
+  it("swipe down moves a long reply on by a step from where it starts", () => {
+    expect(scrollDownLine(reply(600), null)).toBe(2 + SCROLL_STEPS[0]);
   });
 
   it("held at the end of the reply, the window is the last screenful", () => {
@@ -286,24 +314,24 @@ describe("a long reply reads from its first line", () => {
   });
 });
 
-describe("loading a long reply whole", () => {
+describe("every window is one upload", () => {
   const reply = Array.from({ length: 60 }, (_, i) => `Point ${i + 1}: the pipeline runs lint, unit tests and a canary.`).join("\n");
   const stream = [
     { kind: "user" as const, text: "status?" },
     { kind: "assistant" as const, text: reply },
   ];
-  it("follows from the reply's first line and holds several screens of it", () => {
+  it("opens a long reply at its first line, one screen of it", () => {
     const w = threadWindow(stream, null);
     expect(w.startLine).toBeGreaterThan(0);
     expect(w.content.split("\n")[0]).toMatch(/^Point 1:/);
-    expect(w.endLine - w.startLine).toBeGreaterThan(THREAD_VIEWPORT_LINES * 3);
-    expect(Array.from(w.content).length).toBeLessThanOrEqual(THREAD_LOAD_CHARS);
+    expect(w.endLine - w.startLine).toBe(THREAD_VIEWPORT_LINES);
   });
-  it("splits into pieces of whole lines that each fit one upload and rejoin exactly", () => {
-    const w = threadWindow(stream, null);
-    const pieces = splitForUpload(w.content);
-    expect(pieces.length).toBeGreaterThan(1);
-    for (const p of pieces) expect(byteLength("\n" + p)).toBeLessThanOrEqual(VIEWPORT_BYTE_BUDGET);
-    expect(pieces.join("\n")).toBe(w.content);
+  it("no window, wherever it is held, is longer than a screen or the byte budget", () => {
+    const total = threadWindow(stream, null).totalLines;
+    for (let at = 0; at <= total; at++) {
+      const w = threadWindow(stream, at);
+      expect(w.content.split("\n").length).toBeLessThanOrEqual(THREAD_VIEWPORT_LINES);
+      expect(byteLength(w.content)).toBeLessThan(VIEWPORT_BYTE_BUDGET);
+    }
   });
 });
