@@ -27,6 +27,12 @@ export const SCROLL_BURST_MS = 700;
 /** How a message waiting behind the running turn is marked in the thread. */
 export const QUEUED_MARK = "(queued) ";
 
+/**
+ * Opens each reply from Hermes, as `>` opens each message of the wearer's, so the start of an
+ * answer is easy to find while scrolling. `●` is in the glasses font (the status bar uses it).
+ */
+export const REPLY_MARK = "● ";
+
 function renderItem(it: StreamItem): string {
   if (it.kind === "user") return `> ${it.queued ? QUEUED_MARK : ""}${it.from ? `(${it.from}) ` : ""}${it.text}`;
   if (it.kind === "tool") {
@@ -37,7 +43,7 @@ function renderItem(it: StreamItem): string {
     const body = it.text.split("\n").map((l) => ` ${l}`).join("\n");
     return `${RULE}\n${body}\n${RULE}`;
   }
-  return it.text; // assistant
+  return it.text ? REPLY_MARK + it.text : it.text; // assistant
 }
 
 /**
@@ -114,21 +120,25 @@ export function replyStartLine(items: StreamItem[]): number | null {
 }
 
 /**
- * Where following the newest text starts: the latest reply's first line when the
- * reply is longer than a screen (so it is read from the top), else the last screenful.
+ * Where following the newest text starts: the latest reply's first line, whatever its length,
+ * so a chat opens at the start of the answer; the last screenful while there is no reply yet
+ * (thinking, or a transcript under review).
  */
 export function followStartLine(items: StreamItem[], totalLines = threadLines(items).length): number {
-  const tail = tailStartLine(totalLines);
   const reply = replyStartLine(items);
-  return reply !== null && reply < tail ? reply : tail;
+  return reply !== null && reply < totalLines ? reply : tailStartLine(totalLines);
 }
 
 export function threadWindow(items: StreamItem[], scrollLine: number | null): ThreadWindow {
   const lines = threadLines(items);
   const total = lines.length;
   const tail = tailStartLine(total);
+  const reply = scrollLine === null ? replyStartLine(items) : null;
   const start = scrollLine ?? followStartLine(items, total);
-  if (start >= tail) {
+  // Held at (or past) the newest screenful, or following with no reply to open on: the last
+  // full screen. Following a reply that starts there opens ON the reply instead, with
+  // whatever of it there is below its first line.
+  if (start >= tail && !(reply !== null && start === reply)) {
     // The last screenful, minus a leading blank separator line (wasted space at the top).
     const from = lines[tail] === "" && tail + 1 < total ? tail + 1 : tail;
     return { startLine: from, endLine: total, totalLines: total, content: clampToBudget(lines.slice(from)) };

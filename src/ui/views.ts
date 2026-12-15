@@ -276,23 +276,15 @@ export function statusText(s: AppState): string {
   return fitWidth(base, STATUS_WIDTH_PX - getTextWidth(suffix)) + suffix;
 }
 
-/** Cells in the position bar. */
-const POSITION_CELLS = 10;
-
-/**
- * ASCII only (the glasses font drops what it lacks): `[###-------] 30%`. It never reads as full
- * or empty until the text actually ends there, and nothing is shown at the newest lines.
- */
-export function positionBar(fraction: number): string {
-  const pct = Math.min(99, Math.max(1, Math.floor(fraction * 100)));
-  const filled = Math.min(POSITION_CELLS - 1, Math.max(1, Math.floor(fraction * POSITION_CELLS)));
-  return `[${"#".repeat(filled)}${"-".repeat(POSITION_CELLS - filled)}] ${pct}%`;
+/** `40%`: never 0% or 100% before the text actually ends there. */
+export function positionPercent(fraction: number): string {
+  return `${Math.min(99, Math.max(1, Math.floor(fraction * 100)))}%`;
 }
 
-/** Where a held screen sits, as ` · [###-------] 30%`, with `history` ahead of it above the latest reply. */
+/** Where a held screen sits, as ` · 30%`, with `history` ahead of it above the latest reply. */
 function scrollSuffix(s: AppState): string {
   if (s.phase !== "idle") return "";
   const at = readingPosition(threadItems(s), s.scrollLine);
   if (!at) return "";
-  return ` · ${at.history ? "history " : ""}${positionBar(at.fraction)}`;
+  return ` · ${at.history ? "history " : ""}${positionPercent(at.fraction)}`;
 }
