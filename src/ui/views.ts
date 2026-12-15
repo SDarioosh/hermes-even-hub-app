@@ -4,7 +4,7 @@ import type { AppState, StreamItem } from "../state/store";
 import { barText, connDot, isAuthFailed, isConnected, isHistoryLoading, isHistoryUnavailable, offlineText } from "../state/store";
 import { IDS, setBodyText, setText, setThreadWindow, showListPage, showLoadingPage } from "./render";
 import { LOADING_SESSIONS_ROW, fitRow, fitWidth, orderedSessions, sessionListRows, truncateTitle } from "./session-list";
-import { THREAD_VIEWPORT_LINES, followStartLine, threadWindow } from "./stream";
+import { readingPosition, threadWindow } from "./stream";
 import { threadItems } from "./quiet";
 
 export function truncateRow(title: string): string {
@@ -237,7 +237,7 @@ export async function renderSession(bridge: EvenAppBridge, s: AppState): Promise
   // Offline, a chat that is still loading will not load until the bridge is back.
   if (isHistoryLoading(s)) await setBodyText(bridge, isConnected(s) ? "loading session..." : offlineBody(s));
   else if (displayThreadItems(s).length === 0) await setBodyText(bridge, emptyBody(s));
-  else await setThreadWindow(bridge, threadViewportWindow(s), THREAD_VIEWPORT_LINES);
+  else await setThreadWindow(bridge, threadViewportWindow(s));
 
   await setText(bridge, IDS.status, statusText(s));
 }
@@ -271,13 +271,28 @@ const STATUS_WIDTH_PX = 568;
 
 export function statusText(s: AppState): string {
   const base = barText(s);
-  if (!isReadingHistory(s)) return fitWidth(base, STATUS_WIDTH_PX);
-  const suffix = " · history";
+  const suffix = scrollSuffix(s);
+  if (!suffix) return fitWidth(base, STATUS_WIDTH_PX);
   return fitWidth(base, STATUS_WIDTH_PX - getTextWidth(suffix)) + suffix;
 }
 
-/** Scrolled above where following would show (moving within the latest reply isn't history). */
-function isReadingHistory(s: AppState): boolean {
-  if (s.phase !== "idle" || s.scrollLine === null) return false;
-  return s.scrollLine < followStartLine(threadItems(s));
+/** Cells in the position bar. */
+const POSITION_CELLS = 10;
+
+/**
+ * ASCII only (the glasses font drops what it lacks): `[###-------] 30%`. It never reads as full
+ * or empty until the text actually ends there, and nothing is shown at the newest lines.
+ */
+export function positionBar(fraction: number): string {
+  const pct = Math.min(99, Math.max(1, Math.floor(fraction * 100)));
+  const filled = Math.min(POSITION_CELLS - 1, Math.max(1, Math.floor(fraction * POSITION_CELLS)));
+  return `[${"#".repeat(filled)}${"-".repeat(POSITION_CELLS - filled)}] ${pct}%`;
+}
+
+/** Where a held screen sits, as ` · [###-------] 30%`, with `history` ahead of it above the latest reply. */
+function scrollSuffix(s: AppState): string {
+  if (s.phase !== "idle") return "";
+  const at = readingPosition(threadItems(s), s.scrollLine);
+  if (!at) return "";
+  return ` · ${at.history ? "history " : ""}${positionBar(at.fraction)}`;
 }

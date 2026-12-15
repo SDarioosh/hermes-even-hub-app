@@ -4,8 +4,8 @@ import { getTextWidth } from "@evenrealities/pretext";
 import { REVIEW_GRACE_MS, dispatch } from "../src/input/dispatch";
 import { barText, offlineText, reduce, type AppState, type StreamItem } from "../src/state/store";
 import { STOPPED_TEXT, quietThread, threadItems } from "../src/ui/quiet";
-import { setThreadWindow, shownThreadWindow } from "../src/ui/render";
-import { THREAD_VIEWPORT_LINES, scrollDownLine, tailStartLine, threadLines, threadWindow } from "../src/ui/stream";
+import { setThreadWindow } from "../src/ui/render";
+import { SCROLL_STEPS, scrollDownLine, tailStartLine, threadLines, threadWindow } from "../src/ui/stream";
 import { online } from "./helpers";
 
 const user = (text: string): StreamItem => ({ kind: "user", text });
@@ -117,11 +117,10 @@ describe("reading while a reply streams in", () => {
     expect(reduce(session({ stream, turn: "working", scrollLine: atEnd }), { t: "assistant.delta", text: "x" }).scrollLine)
       .toBeNull();
   });
-  it("a swipe past the bottom continues from what the glasses hold, not from text drawn since", () => {
-    const early: StreamItem[] = [user("q"), said(lines(10))];
+  it("a swipe moves the screen the wearer is looking at, however much text has arrived below it", () => {
     const late: StreamItem[] = [user("q"), said(lines(25))];
-    const held = threadWindow(early, null);
-    expect(scrollDownLine(late, null, held.endLine)).toBe(held.endLine - THREAD_VIEWPORT_LINES + 1);
+    const held = threadWindow(late, null);
+    expect(scrollDownLine(late, null)).toBe(held.startLine + SCROLL_STEPS[0]);
   });
 });
 
@@ -131,22 +130,21 @@ describe("the body isn't redrawn for reply text below the screen", () => {
 
   it("once the reply fills the screen, more lines below it don't touch the body", async () => {
     const b = bridge();
-    await setThreadWindow(b, win(12), THREAD_VIEWPORT_LINES);
-    await setThreadWindow(b, win(14), THREAD_VIEWPORT_LINES);
-    await setThreadWindow(b, win(18), THREAD_VIEWPORT_LINES);
+    await setThreadWindow(b, win(12));
+    await setThreadWindow(b, win(14));
+    await setThreadWindow(b, win(18));
     expect(b.textContainerUpgrade).toHaveBeenCalledTimes(1);
-    expect(shownThreadWindow(b)?.endLine).toBe(win(12).endLine);
   });
   it("a reply still within the screen redraws as it grows", async () => {
     const b = bridge();
-    await setThreadWindow(b, win(2), THREAD_VIEWPORT_LINES);
-    await setThreadWindow(b, win(3), THREAD_VIEWPORT_LINES);
+    await setThreadWindow(b, win(2));
+    await setThreadWindow(b, win(3));
     expect(b.textContainerUpgrade).toHaveBeenCalledTimes(2);
   });
   it("a different window (a scroll) redraws", async () => {
     const b = bridge();
-    await setThreadWindow(b, win(20), THREAD_VIEWPORT_LINES);
-    await setThreadWindow(b, threadWindow([user("q"), said(lines(20))], 5), THREAD_VIEWPORT_LINES);
+    await setThreadWindow(b, win(20));
+    await setThreadWindow(b, threadWindow([user("q"), said(lines(20))], 5));
     expect(b.textContainerUpgrade).toHaveBeenCalledTimes(2);
   });
 });

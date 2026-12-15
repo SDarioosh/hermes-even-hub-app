@@ -175,6 +175,6 @@ describe("renderSession", () => {
       scrollLine: 0,
     };
     await renderSession(bridge, s);
-    expect(calls[3]).toBe("ready · history");
+    expect(calls[3]).toMatch(/^ready · history \[#+-*\] \d+%$/);
   });
 });

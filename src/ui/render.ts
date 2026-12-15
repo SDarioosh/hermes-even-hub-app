@@ -5,7 +5,6 @@ import {
   MenuContainerProperty, MenuItemProperty,
 } from "@evenrealities/even_hub_sdk";
 import { PROMPT_LIST_BOX, PROMPT_TEXT_BOX } from "./prompt";
-import { splitForUpload } from "./stream";
 import type { EvenAppBridge } from "@evenrealities/even_hub_sdk";
 
 export const IDS = { header: 1, body: 2, status: 3, list: 4, dot: 5, prompt: 6 } as const;
@@ -195,70 +194,21 @@ export async function showListPage(bridge: EvenAppBridge, rows: string[]): Promi
  */
 const shownText = new WeakMap<EvenAppBridge, Map<number, string>>();
 
-/** The thread window the body last showed: which wrapped lines it holds. */
-export interface ShownWindow { startLine: number; endLine: number; content: string }
-const shownWindow = new WeakMap<EvenAppBridge, ShownWindow>();
-
 function forgetShownText(bridge: EvenAppBridge): void {
   shownText.delete(bridge);
-  shownWindow.delete(bridge);
-}
-
-/** The thread window on the glasses now, or undefined when the body shows something else. */
-export function shownThreadWindow(bridge: EvenAppBridge): ShownWindow | undefined {
-  return shownWindow.get(bridge);
 }
 
 /**
- * Show a thread window in the body, unless the glasses already show the same window with
- * the same first screen. Then the only change is text below the screen (a long reply still
- * arriving), and redrawing would snap the wearer's native scroll back to the top on every
- * chunk. They reach the new text by swiping past the bottom of what they hold.
+ * Show a thread window in the body: one screen, one upload (see ui/stream.ts). `setText` skips
+ * it when the glasses already show exactly this text, so reply text arriving below a held
+ * screen doesn't redraw (and snap) the body.
  */
-export async function setThreadWindow(bridge: EvenAppBridge, w: ShownWindow, screenLines: number): Promise<void> {
-  const prev = shownWindow.get(bridge);
-  const head = (text: string): string[] => text.split("\n").slice(0, screenLines);
-  const scrollable = prev !== undefined && prev.content.split("\n").length > screenLines;
-  if (prev && scrollable && prev.startLine === w.startLine && w.endLine >= prev.endLine
-      && head(prev.content).join("\n") === head(w.content).join("\n")) {
-    return;
-  }
-  const held = await setBodyInPieces(bridge, w.content);
-  const lines = held.split("\n").length;
-  shownWindow.set(bridge, { startLine: w.startLine, endLine: Math.min(w.endLine, w.startLine + lines), content: held });
-}
-
-/**
- * Put a window that may be longer than one upload into the body: the first piece replaces it,
- * the rest are appended (contentOffset = characters held, contentLength 0 = insert), so the
- * wearer can scroll the whole reply natively. Returns the text the glasses hold; if an append
- * is refused it stops there and scrolling goes on from what is held.
- */
-async function setBodyInPieces(bridge: EvenAppBridge, content: string): Promise<string> {
-  const pieces = splitForUpload(content);
-  await setText(bridge, IDS.body, pieces[0]);
-  let held = pieces[0];
-  for (const piece of pieces.slice(1)) {
-    let ok = false;
-    try {
-      ok = await bridge.textContainerUpgrade(new TextContainerUpgrade({
-        containerID: IDS.body,
-        containerName: NAMES[IDS.body],
-        contentOffset: Array.from(held).length,
-        contentLength: 0,
-        content: "\n" + piece,
-      }));
-    } catch { /* treated as refused */ }
-    if (!ok) break;
-    held += "\n" + piece;
-  }
-  shownText.get(bridge)?.set(IDS.body, held);
-  return held;
+export async function setThreadWindow(bridge: EvenAppBridge, w: { content: string }): Promise<void> {
+  await setText(bridge, IDS.body, w.content);
 }
 
 /** The body shows something other than the thread (loading, empty, offline). */
 export async function setBodyText(bridge: EvenAppBridge, content: string): Promise<void> {
-  shownWindow.delete(bridge);
   await setText(bridge, IDS.body, content);
 }
 

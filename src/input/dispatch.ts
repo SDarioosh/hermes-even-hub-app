@@ -5,7 +5,7 @@ import {
 import { modelSet, modelsList, profileSet, profilesList, promptReply, queueNowMsg, sessionsNew, sessionsSwitch, stopMsg, textMsg, sessionsList } from "../protocol";
 import { MENU } from "../ui/render";
 import { READ_ROW_ID, SPEAK_ROW_ID, SKIP_CHOICE, promptPages, rowChoice } from "../ui/prompt";
-import { scrollDownLine, scrollUpLine } from "../ui/stream";
+import { SCROLL_BURST_MS, scrollDownLine, scrollStepLines, scrollUpLine } from "../ui/stream";
 import { MODEL_ROW_ID, MORE_ROW_ID, PROFILE_ROW_ID, NEWER_ROW_ID, NEW_IN_PROJECT_ROW_ID, OFFLINE_ROW_ID, buildListView, buildProjectView, rowProject } from "../ui/views";
 import { threadItems } from "../ui/quiet";
 import { WINDOW_CHOICE, WINDOW_SURE_CHOICE, armWindow, type GatekeeperDecision } from "../net/gatekeeper";
@@ -236,12 +236,7 @@ export function dispatchMenu(s: AppState, itemId: number): DispatchResult {
   return { state: s, effects: [] };
 }
 
-/**
- * `bodyEnd`: one past the last wrapped line the thread body on the glasses actually holds.
- * The body isn't redrawn for reply text below the screen, so it can hold fewer lines than
- * the thread has; a swipe past its bottom continues from what the wearer actually saw.
- */
-export function dispatch(s: AppState, g: Gesture, index?: number, shown?: ListSnapshot, bodyEnd?: number): DispatchResult {
+export function dispatch(s: AppState, g: Gesture, index?: number, shown?: ListSnapshot): DispatchResult {
   // A gesture in a chat acknowledges the last error. The list has no status bar to show one
   // in, so a notice raised there (an out-of-date bridge, on connecting) waits for the chat.
   if (s.notice && s.screen === "session") s = { ...s, notice: "" };
@@ -324,15 +319,18 @@ export function dispatch(s: AppState, g: Gesture, index?: number, shown?: ListSn
       return { state: { ...s, phase: "recording", held: true, scrollLine: null, recordingSince: Date.now() }, effects: [{ kind: "startMic" }] };
     }
     if (g === "doubleClick") return { state: { ...s, screen: "list", phase: "idle", pending: null }, effects: [{ kind: "send", frame: sessionsList() }] };
-    // The firmware scrolls the body itself and only reports a swipe at the top or
-    // bottom edge; these move the window it scrolls (see ui/stream.ts).
-    if (g === "scrollUp") {
-      const prev = scrollUpLine(threadItems(s), s.scrollLine);
-      return prev === s.scrollLine ? { state: s, effects: [] } : { state: { ...s, scrollLine: prev }, effects: [] };
-    }
-    if (g === "scrollDown") {
-      const next = scrollDownLine(threadItems(s), s.scrollLine, bodyEnd);
-      return next === s.scrollLine ? { state: s, effects: [] } : { state: { ...s, scrollLine: next }, effects: [] };
+    // The body shows one screen and every swipe on it is reported; each moves the window
+    // (see ui/stream.ts). Swipes in quick succession in one direction move further.
+    if (g === "scrollUp" || g === "scrollDown") {
+      const dir = g === "scrollUp" ? -1 : 1;
+      const now = Date.now();
+      const run = s.scrollRun;
+      const streak = run && run.dir === dir && now - run.at <= SCROLL_BURST_MS ? run.streak + 1 : 0;
+      const step = scrollStepLines(streak);
+      const items = threadItems(s);
+      const to = dir < 0 ? scrollUpLine(items, s.scrollLine, step) : scrollDownLine(items, s.scrollLine, step);
+      // The run goes on even at an edge, so a flick that overshoots doesn't restart slowly.
+      return { state: { ...s, scrollLine: to, scrollRun: { dir, at: now, streak } }, effects: [] };
     }
     return { state: s, effects: [] };
   }

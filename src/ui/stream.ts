@@ -15,15 +15,14 @@ export const THREAD_BODY = {
 export const THREAD_BODY_INNER_WIDTH = THREAD_BODY.width - 2 * THREAD_BODY.padding;
 export const THREAD_BODY_INNER_HEIGHT = THREAD_BODY.height - 2 * THREAD_BODY.padding;
 export const THREAD_VIEWPORT_LINES = Math.floor(THREAD_BODY_INNER_HEIGHT / THREAD_BODY.lineHeight);
-/** Lines a swipe down past the held window moves; matches the firmware's own one line per swipe. */
-export const THREAD_SCROLL_STEP_LINES = 1;
 /**
- * Lines a swipe up past the window's top moves: a whole screen, keeping one line of
- * overlap. The firmware can't scroll up into text it doesn't hold, and every redraw
- * opens the new window at its top, so moving one line per swipe meant one full redraw
- * per line. A screen per swipe shows the screen above, which then reads down natively.
+ * Lines one swipe moves the body, by how many swipes of the same direction came just before
+ * it (`SCROLL_BURST_MS` apart at most): a slow swipe moves a little, a quick run speeds up,
+ * so climbing a long chat takes a few swipes instead of a hundred. The last step repeats.
  */
-export const THREAD_PAGE_UP_LINES = THREAD_VIEWPORT_LINES - 1;
+export const SCROLL_STEPS = [3, 3, 6] as const;
+/** Swipes closer than this count as one run and speed up. */
+export const SCROLL_BURST_MS = 700;
 
 /** How a message waiting behind the running turn is marked in the thread. */
 export const QUEUED_MARK = "(queued) ";
@@ -60,31 +59,21 @@ export function wrapTextLines(text: string, maxWidth = THREAD_BODY_INNER_WIDTH):
 }
 
 /**
- * Per wrapped line of the thread: does it begin a line of text? Not when it continues a
- * wrapped one, nor when it's a blank separator (a page shouldn't open on empty space).
- */
-function lineStarts(items: StreamItem[]): boolean[] {
-  return streamToText(items).split("\n")
-    .flatMap((line) => wrapExplicitLine(line, THREAD_BODY_INNER_WIDTH).map((_, i) => i === 0 && line !== ""));
-}
-
-/**
- * Scrolling is half native, half ours, because of how the firmware behaves
- * (seen in the simulator):
+ * The body shows ONE SCREEN of the thread at a time, and the app does all the scrolling.
  *
- * - An event-capture text container whose text overflows scrolls itself, one
- *   line per swipe, with a scrollbar, and tells us nothing until a swipe hits
- *   the top or bottom edge (SCROLL_TOP_EVENT / SCROLL_BOTTOM_EVENT).
- * - Any textContainerUpgrade of that container, even with identical text,
- *   snaps it back to the top. There is no API to set the scroll position.
+ * Why not hand the firmware a long window and let it scroll natively (what 0.7.4-0.7.12
+ * did): the firmware only reports a swipe at the window's top or bottom edge, can't scroll up
+ * into text it doesn't hold, snaps to the top on every upload, and a window longer than one
+ * upload (~999 bytes) had to be appended piece by piece. Appends don't land where we put them
+ * (the simulator shows only the last piece, so the screen opened on the END of the window),
+ * and a window's size varied with the text, so the glitch came after "a couple of" swipes
+ * that differed from chat to chat, then the next swipe jumped to the bottom.
  *
- * So following the newest text shows the last screenful (no overflow, nothing for
- * the firmware to scroll) — unless the latest reply is longer than a screen: then
- * it shows the reply FROM ITS FIRST LINE, as a window the firmware scrolls down
- * natively, so a long answer reads top to bottom instead of ending-first.
- * Reading history shows a window that STARTS at `scrollLine` and runs down as
- * far as the byte budget allows: the firmware scrolls it downward natively, and
- * each swipe up past its top edge starts the window a screen earlier.
+ * A body whose text fits the screen doesn't scroll by itself and the firmware reports EVERY
+ * swipe on it (verified in the simulator). So each swipe moves the window `SCROLL_STEPS`
+ * lines either way and redraws one small screen, ~300 bytes, in a single upload. Up and down
+ * behave the same, nothing depends on append behaviour, and a missed or doubled event can't
+ * leave the wearer somewhere unexpected.
  */
 export interface ThreadWindow {
   /** First wrapped line shown; the firmware draws the window from here. */
@@ -144,43 +133,67 @@ export function threadWindow(items: StreamItem[], scrollLine: number | null): Th
     const from = lines[tail] === "" && tail + 1 < total ? tail + 1 : tail;
     return { startLine: from, endLine: total, totalLines: total, content: clampToBudget(lines.slice(from)) };
   }
+  // One screen from `start`. Text past the byte budget is cut from the END, so the top
+  // line stays where the wearer put it.
   const startLine = Math.max(0, start);
-  const { content, count } = fillFromFront(lines.slice(startLine));
+  const { content, count } = fitFromTop(lines.slice(startLine, startLine + THREAD_VIEWPORT_LINES));
   return { startLine, endLine: startLine + count, totalLines: total, content };
 }
 
 /**
- * Swipe up hit the top edge: show the screen above (one line of overlap), or stay put
- * when already at the first line. A screen that would open on the second half of a
- * wrapped sentence opens on the next full line instead, keeping the overlap.
+ * Where a held screen sits, for the status bar (the body has no scrollbar of its own, since it
+ * holds exactly one screen). Inside the latest reply it is the share of THAT REPLY the screen's
+ * bottom has reached ("how much of this answer is left"); above it, in older messages, it is
+ * the share of the whole chat. null while following, and once the newest lines are on screen.
  */
-export function scrollUpLine(items: StreamItem[], scrollLine: number | null): number | null {
+export interface ReadingPosition { history: boolean; fraction: number }
+
+export function readingPosition(items: StreamItem[], scrollLine: number | null): ReadingPosition | null {
+  if (scrollLine === null) return null;
   const w = threadWindow(items, scrollLine);
-  if (w.startLine === 0) return scrollLine;
-  const target = Math.max(0, w.startLine - THREAD_PAGE_UP_LINES);
-  const starts = lineStarts(items);
-  for (let line = target; line < w.startLine; line++) if (starts[line]) return line;
-  return target; // one wrapped line runs the whole screen: keep the full step
+  if (w.endLine >= w.totalLines) return null;
+  const from = followStartLine(items, w.totalLines);
+  const history = w.startLine < from;
+  const span = history ? w.totalLines : w.totalLines - from;
+  const done = history ? w.endLine : w.endLine - from;
+  return { history, fraction: Math.min(1, Math.max(0, done / span)) };
+}
+
+/** Lines a swipe moves: `streak` is how many swipes of this direction came just before it. */
+export function scrollStepLines(streak: number): number {
+  return SCROLL_STEPS[Math.min(Math.max(streak, 0), SCROLL_STEPS.length - 1)];
+}
+
+/** A screen doesn't open on a blank separator line (wasted row), unless that is all it can do. */
+function skipBlank(lines: string[], target: number, limit: number): number {
+  return lines[target] === "" && target + 1 < limit ? target + 1 : target;
 }
 
 /**
- * Swipe down hit the bottom edge of the held window, so the wearer is looking
- * at its last screenful. Continue one step past that; reaching the newest
- * screenful resumes follow mode (null).
+ * Swipe up: the window moves `step` lines toward the first line (and stops there).
+ * Returns `scrollLine` itself when it can't move, so callers can tell nothing changed.
  */
-export function scrollDownLine(items: StreamItem[], scrollLine: number | null, shownEnd?: number): number | null {
+export function scrollUpLine(items: StreamItem[], scrollLine: number | null, step: number = SCROLL_STEPS[0]): number | null {
   const w = threadWindow(items, scrollLine);
-  // The glasses may hold fewer lines than the window has now (reply text that arrived
-  // below the screen isn't drawn): the wearer is at the bottom of what they hold.
-  const end = shownEnd !== undefined && shownEnd > w.startLine ? Math.min(shownEnd, w.endLine) : w.endLine;
+  if (w.startLine === 0) return scrollLine;
+  const target = Math.max(0, w.startLine - step);
+  return skipBlank(threadLines(items), target, w.startLine);
+}
+
+/**
+ * Swipe down: the window moves `step` lines toward the newest text. Reaching the newest
+ * screenful resumes follow mode (null) when following shows the last screenful; when it
+ * would jump back up to the latest reply's first line, the last screenful is held instead
+ * (a number), so the wearer at the end of a long reply isn't thrown back to its top.
+ */
+export function scrollDownLine(items: StreamItem[], scrollLine: number | null, step: number = SCROLL_STEPS[0]): number | null {
+  const w = threadWindow(items, scrollLine);
   const tail = tailStartLine(w.totalLines);
-  const visibleTop = Math.max(w.startLine, end - THREAD_VIEWPORT_LINES);
-  const next = visibleTop + THREAD_SCROLL_STEP_LINES;
-  if (next < tail) return next;
-  // At the newest lines. Follow again when following shows the last screenful; when
-  // it would jump back up to the reply's first line, hold the last screenful instead.
+  const target = skipBlank(threadLines(items), w.startLine + step, tail);
+  if (target < tail) return target;
   if (followStartLine(items, w.totalLines) >= tail) return null;
-  if (scrollLine === null && end >= w.totalLines) return null; // the reply window already reaches the end
+  // Already on the last screenful: nothing more to show, stay put.
+  if (scrollLine !== null && scrollLine >= tail) return scrollLine;
   return tail;
 }
 
@@ -227,49 +240,20 @@ export function clampToBudget(lines: string[], maxBytes = VIEWPORT_BYTE_BUDGET):
 
 
 /**
- * How much of the thread a held window may carry, in characters. The documented limit of one
- * text container's content is 2000 characters; beyond it the firmware's behaviour is unknown.
+ * Lines from the top that fit the byte budget (a screen almost always does; this guards
+ * wide characters). Each line is capped too, so one unbroken line can't bust the budget.
  */
-export const THREAD_LOAD_CHARS = 2000;
-
-/**
- * The held window: keep lines from the FRONT (the window's top) while they fit the load cap.
- * It is sent in several pieces (see `splitForUpload`), so only each line has to fit one.
- */
-function fillFromFront(lines: string[], maxChars = THREAD_LOAD_CHARS): { content: string; count: number } {
+function fitFromTop(lines: string[], maxBytes = VIEWPORT_BYTE_BUDGET): { content: string; count: number } {
   const kept: string[] = [];
-  let chars = 0;
+  let bytes = 0;
   for (const line of lines) {
-    const capped = clampLineBytes(line, VIEWPORT_BYTE_BUDGET - 2);
-    const cost = Array.from(capped).length + (kept.length ? 1 : 0);
-    if (kept.length && chars + cost > maxChars) break;
+    const capped = clampLineBytes(line, maxBytes);
+    const cost = byteLength(capped) + (kept.length ? 1 : 0);
+    if (kept.length && bytes + cost > maxBytes) break;
     kept.push(capped);
-    chars += cost;
+    bytes += cost;
   }
   return { content: kept.join("\n"), count: kept.length };
-}
-
-/**
- * Cut a window's text into pieces of whole lines that each fit one upload: the SDK drops a
- * single text change over ~999 bytes. The first piece replaces the body, the rest are appended
- * after a newline, so a piece is kept two bytes under the budget.
- */
-export function splitForUpload(content: string): string[] {
-  const pieces: string[] = [];
-  let cur: string[] = [];
-  let bytes = 0;
-  for (const line of content.split("\n")) {
-    const cost = byteLength(line) + (cur.length ? 1 : 0);
-    if (cur.length && bytes + cost > VIEWPORT_BYTE_BUDGET - 2) {
-      pieces.push(cur.join("\n"));
-      cur = [];
-      bytes = 0;
-    }
-    bytes += byteLength(line) + (cur.length ? 1 : 0);
-    cur.push(line);
-  }
-  pieces.push(cur.join("\n"));
-  return pieces;
 }
 
 function wrapExplicitLine(line: string, maxWidth: number): string[] {

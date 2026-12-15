@@ -4,8 +4,8 @@ import { dispatch } from "../src/input/dispatch";
 import { MAX_RECORDING_MS, barText, clock, reduce, type AppState, type StreamItem } from "../src/state/store";
 import { parseServer, queueNowMsg, textMsg } from "../src/protocol";
 import { activityLabel, quietThread, threadItems } from "../src/ui/quiet";
-import { streamToText } from "../src/ui/stream";
-import { statusText } from "../src/ui/views";
+import { SCROLL_STEPS, THREAD_VIEWPORT_LINES, readingPosition, replyStartLine, scrollDownLine, streamToText } from "../src/ui/stream";
+import { positionBar, statusText } from "../src/ui/views";
 import { online } from "./helpers";
 
 const user = (text: string): StreamItem => ({ kind: "user", text });
@@ -155,13 +155,62 @@ describe("queue frames", () => {
 });
 
 describe("long replies in the status bar", () => {
+  // "> q", a blank line, then a 40-line reply: lines 2-41 of 42. Following opens at line 2.
   const reply: StreamItem[] = [user("q"), said(Array.from({ length: 40 }, (_, i) => `line ${i + 1}`).join("\n"))];
   const s: AppState = { ...online(), screen: "session", phase: "idle", stream: reply };
-  it("scrolling inside the latest reply is not 'history'", () => {
-    expect(statusText({ ...s, scrollLine: 10 })).toBe("ready");
+  const VIEW = THREAD_VIEWPORT_LINES;
+
+  it("says nothing while following, or once the newest lines are on screen", () => {
+    expect(statusText({ ...s, scrollLine: null })).toBe("ready");
+    expect(statusText({ ...s, scrollLine: 42 - VIEW })).toBe("ready");
   });
-  it("scrolling above it is", () => {
-    expect(statusText({ ...s, scrollLine: 0 })).toBe("ready · history");
+  it("inside the latest reply it counts that reply, not the whole chat", () => {
+    // Window 12..18 of a reply that runs lines 2..41: 17 of its 40 lines are behind the bottom.
+    const at = readingPosition(reply, 12)!;
+    expect(at.history).toBe(false);
+    expect(at.fraction).toBeCloseTo((12 + VIEW - 2) / 40);
+    expect(statusText({ ...s, scrollLine: 12 })).toBe("ready · [####------] 42%");
+  });
+  it("a long chat before the reply doesn't push the reading position up", () => {
+    const older: StreamItem[] = Array.from({ length: 30 }, (_, i) => [user(`old ${i}`), said(`older answer ${i}`)]).flat();
+    const chat = [...older, ...reply];
+    const start = replyStartLine(chat)!;
+    // The first swipe down from the reply's first line must read as near its beginning.
+    const first = scrollDownLine(chat, null)!;
+    expect(first).toBe(start + SCROLL_STEPS[0]);
+    expect(readingPosition(chat, first)!.fraction).toBeLessThan(0.3);
+  });
+  it("above the reply it is history, counted over the whole chat", () => {
+    const at = readingPosition(reply, 0)!;
+    expect(at.history).toBe(true);
+    expect(at.fraction).toBeCloseTo(VIEW / 42);
+    expect(statusText({ ...s, scrollLine: 0 })).toBe("ready · history [#---------] 16%");
+  });
+  it("the bar is never full or empty before the text ends", () => {
+    expect(positionBar(0)).toBe("[#---------] 1%");
+    expect(positionBar(0.999)).toBe("[#########-] 99%");
+    expect(positionBar(0.5)).toBe("[#####-----] 50%");
+  });
+  it("reading down a reply only ever moves the bar forward, and ends with no bar", () => {
+    let at: number | null = replyStartLine(reply);
+    let last = 0;
+    for (let i = 0; i < 40 && at !== null; i++) {
+      at = scrollDownLine(reply, at);
+      const pos = at === null ? null : readingPosition(reply, at);
+      if (!pos) break;
+      expect(pos.history).toBe(false);
+      expect(pos.fraction).toBeGreaterThan(last);
+      last = pos.fraction;
+    }
+    expect(last).toBeGreaterThan(0.8);
+    expect(statusText({ ...s, scrollLine: at })).toBe("ready");
+  });
+  it("shows nothing while recording or reviewing", () => {
+    expect(statusText({ ...s, phase: "recording", scrollLine: 12 })).not.toMatch(/\[#/);
+  });
+  it("still fits the one-line bar next to a long notice", () => {
+    expect(getTextWidth(statusText({ ...s, scrollLine: 0, notice: "x".repeat(200) }))).toBeLessThanOrEqual(568);
+    expect(statusText({ ...s, scrollLine: 0, notice: "x".repeat(200) })).toMatch(/\] 16%$/);
   });
 });
 
