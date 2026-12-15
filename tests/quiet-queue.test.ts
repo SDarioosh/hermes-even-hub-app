@@ -2,7 +2,7 @@ import { describe, it, expect } from "vitest";
 import { getTextWidth } from "@evenrealities/pretext";
 import { dispatch } from "../src/input/dispatch";
 import { MAX_RECORDING_MS, barText, clock, reduce, type AppState, type StreamItem } from "../src/state/store";
-import { parseServer, textMsg } from "../src/protocol";
+import { parseServer, queueNowMsg, textMsg } from "../src/protocol";
 import { activityLabel, quietThread, threadItems } from "../src/ui/quiet";
 import { streamToText } from "../src/ui/stream";
 import { statusText } from "../src/ui/views";
@@ -188,5 +188,59 @@ describe("recording timer", () => {
     expect(clock(0)).toBe("0:00");
     expect(clock(59_999)).toBe("0:59");
     expect(clock(600_000)).toBe("10:00");
+  });
+});
+
+describe("send a queued message now (caps.queueNow)", () => {
+  const queuedChat = (extra: Partial<AppState> = {}): AppState => ({
+    ...online(), screen: "session", phase: "idle", turn: "working",
+    queueSupported: true, queueNowSupported: true, queued: ["first", "second"],
+    sessions: { items: [], active: "s1" }, sessionsLoaded: true, ...extra,
+  });
+
+  it("a tap sends the most recently queued message now, ahead of the rest", () => {
+    const r = dispatch(queuedChat(), "click");
+    expect(r.state.queued).toEqual(["second", "first"]);
+    expect(r.effects).toEqual([{ kind: "send", frame: queueNowMsg() }]);
+  });
+  it("an older bridge without the cap: the tap still does nothing", () => {
+    const r = dispatch(queuedChat({ queueNowSupported: false }), "click");
+    expect(r.effects).toEqual([]);
+    expect(r.state.queued).toEqual(["first", "second"]);
+  });
+  it("nothing queued: the tap still does nothing", () => {
+    const r = dispatch(queuedChat({ queued: [] }), "click");
+    expect(r.effects).toEqual([]);
+  });
+  it("offline: the tap reconnects instead", () => {
+    const r = dispatch(queuedChat({ conn: "reconnecting" }), "click");
+    expect(r.effects).toEqual([{ kind: "reconnect" }]);
+  });
+  it("a waiting question still opens instead", () => {
+    const r = dispatch(queuedChat({
+      prompts: [{ id: "p", kind: "clarify", title: "?", text: "", choices: [] }],
+    }), "click");
+    expect(r.state.screen).toBe("prompt");
+    expect(r.effects).toEqual([]);
+  });
+  it("the bar offers the tap and fits on one line", () => {
+    const s = queuedChat({ stream: [user("q"), tool("execute_code", true)] });
+    expect(barText(s)).toBe("running code… · 2 queued · tap = send now");
+    expect(getTextWidth(barText(s))).toBeLessThanOrEqual(568);
+    expect(barText({ ...s, queueNowSupported: false })).toBe("running code… · 2 queued");
+  });
+  it("hello.ok turns the cap on, and an old bridge does not have it", () => {
+    const s = reduce(online(), { t: "hello.ok", caps: { queue: true, queueNow: true }, active: null });
+    expect(s.queueNowSupported).toBe(true);
+    const old = reduce(s, { t: "hello.ok", caps: { queue: true }, active: null });
+    expect(old.queueNowSupported).toBe(false);
+  });
+  it("queueing at review, then tapping, sends the message now", () => {
+    const q = dispatch(busyReview("oops", { queued: [], queueNowSupported: true }), "click");
+    expect(q.state.queued).toEqual(["oops"]);
+    expect(q.state.phase).toBe("idle");
+    const r = dispatch(q.state, "click");
+    expect(r.effects).toEqual([{ kind: "send", frame: queueNowMsg() }]);
+    expect(r.state.queued).toEqual(["oops"]);
   });
 });
