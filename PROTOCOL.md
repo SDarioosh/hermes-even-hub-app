@@ -10,7 +10,7 @@ Discriminator field: `t` (string, required on every frame)
 
 | `t`               | Fields                              | Description |
 |-------------------|-------------------------------------|-------------|
-| `hello`           | `token: string`, `device: string`, `caps?: {prompts?: boolean, live?: boolean, background?: boolean}` | First frame after connect. Authenticates the client and identifies the device model. `caps.prompts` says this app draws approval / question cards; `caps.live` that it shows turns started on another surface (`turn.start` with `from`); `caps.background` that it shows the `background` frame. |
+| `hello`           | `token: string`, `device: string`, `caps?: {prompts?: boolean, live?: boolean, background?: boolean}` | First frame after connect. Authenticates the client and identifies the device model. `caps.prompts` says this app draws approval / question cards; `caps.live` that it shows turns started on another surface (`turn.start` with `from`); `caps.background` that it shows the `background` frame; `caps.heartbeat` that it sets its silence limit from `hello.ok` `heartbeat`, so the bridge may ping rarely. |
 | `sessions.list`   | _(none)_                            | Request the full session list. |
 | `sessions.switch` | `id: string`                        | Activate an existing session by ID. |
 | `sessions.new`    | `title?: string`, `project?: string` | Create a new session, optionally with a title. `project` (bridge `caps.projects`) starts it in that project's folder. |
@@ -30,7 +30,7 @@ Discriminator field: `t` (string, required on every frame)
 
 | `t`          | Fields                                                          | Description |
 |--------------|-----------------------------------------------------------------|-------------|
-| `hello.ok`   | `caps: Record<string, unknown>`, `active: string \| null`, `busy?: boolean`, `queued?: string[]` | Handshake acknowledgement. `caps.queue` means `text` accepts `mode`; `queued` is the bridge's current queue. `caps` lists server capabilities; `active` is the currently active session ID (or null); `busy` is true when a turn is still running (a reconnect mid-reply). After a reconnect inside a chat the app sends `sessions.switch` for that chat to reload what it missed. |
+| `hello.ok`   | `caps: Record<string, unknown>`, `active: string \| null`, `busy?: boolean`, `queued?: string[]`, `heartbeat?: number` | Handshake acknowledgement. `heartbeat` is the seconds between the bridge's `ping` frames; the app calls the socket dead after twice that plus 15 s of silence (45 s when a bridge doesn't say). `caps.queue` means `text` accepts `mode`; `queued` is the bridge's current queue. `caps` lists server capabilities; `active` is the currently active session ID (or null); `busy` is true when a turn is still running (a reconnect mid-reply). After a reconnect inside a chat the app sends `sessions.switch` for that chat to reload what it missed. |
 | `sessions`   | `items: SessionItem[]`, `active: string \| null`, `projects?: {id, name, count}[]` | Full session list. `active` is the currently active session ID. With bridge `caps.gateway` an item may be `readonly` (an old glasses chat): the app shows it but doesn't record into it. With `caps.projects`, `projects` lists Hermes's projects (most recently used first) and an item's optional `project` says which one it belongs to. |
 | `active`     | `id: string`                                                    | Notifies the client which session is now active (after switch or new). |
 | `transcript` | `text: string`                                                  | A transcription chunk of user speech. |
@@ -48,7 +48,7 @@ Discriminator field: `t` (string, required on every frame)
 | `profile`    | `ok: boolean`, `text: string`, `current: string`                 | Result of `profile.set`; `ok=false` means the switch did not happen and the device stayed on `current`. |
 | `prompt`     | `id`, `kind: "approval" \| "clarify"`, `title`, `text`, `choices: {id, label}[]`, `other?`, `skip?` | Hermes waits on the wearer (sent only when the app's `hello` had `caps.prompts`). An approval's `text` is the whole command then `Why: …`, its choices among `once` / `session` / `always` / `deny`; a question's `title` is the question, `other` means a spoken answer is taken. `hello.ok` `prompts` replays the ones still waiting after a reconnect. |
 | `prompt.done` | `id: string` | The prompt was answered, withdrawn or timed out, or its turn ended. |
-| `ping`       | _(none)_                                                        | Heartbeat every 20 s; keeps the 45 s idle watchdog from dropping a healthy socket. Ignored. |
+| `ping`       | _(none)_                                                        | Heartbeat every `heartbeat` seconds (20 s from older bridges); keeps the idle watchdog from dropping a healthy socket. Ignored. |
 | `error`      | `msg: string`                                                   | A recoverable error (the socket stays open). Shown in the status bar until the next gesture; ends a pending transcription. |
 
 ### `SessionItem` shape
@@ -74,7 +74,7 @@ Between an `audio.start` and the matching `audio.stop` JSON frame, the client MA
 - Sample rate: **16 000 Hz**
 - Channels: **mono**
 
-The server buffers and transcribes these frames. No acknowledgement is sent per chunk. Binary frames outside an audio stream window are ignored.
+The server buffers and transcribes these frames. No acknowledgement is sent per chunk. Binary frames outside an audio stream window are ignored. The app sends the audio in chunks of about 250 ms (8000 bytes) and the rest just before `audio.stop`, not one frame per mic event: the server only transcribes after `audio.stop`, so this adds no delay and saves the phone a packet per event.
 
 ---
 

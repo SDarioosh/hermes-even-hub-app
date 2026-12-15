@@ -19,7 +19,7 @@ function inChat(over: Partial<AppState> = {}): AppState {
 describe("turns started on another surface (caps.live)", () => {
   it("the app asks for them in its hello", () => {
     expect(CLIENT_CAPS.live).toBe(true);
-    expect(JSON.parse(hello("t", "g2")).caps).toEqual({ prompts: true, live: true, background: true });
+    expect(JSON.parse(hello("t", "g2")).caps).toEqual({ prompts: true, live: true, background: true, heartbeat: true });
   });
 
   it("a Desktop message joins the thread, marked, and Hermes is thinking", () => {

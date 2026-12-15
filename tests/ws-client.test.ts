@@ -41,7 +41,7 @@ describe("BridgeClient", () => {
     FakeWS.last!.onopen!();
 
     expect(FakeWS.last!.url).toBe("wss://node.tailnet.ts.net:8443");
-    expect(JSON.parse(String(FakeWS.last!.sent[0]))).toEqual({ t: "hello", token: "tok", device: "g2", caps: { prompts: true, live: true, background: true } });
+    expect(JSON.parse(String(FakeWS.last!.sent[0]))).toEqual({ t: "hello", token: "tok", device: "g2", caps: { prompts: true, live: true, background: true, heartbeat: true } });
     FakeWS.last!.onmessage!({ data: JSON.stringify({ t: "active", id: "s1" }) });
     await Promise.resolve();
     expect(msgs).toEqual([{ t: "active", id: "s1" }]);
@@ -140,7 +140,7 @@ describe("decodeWebSocketData", () => {
 });
 
 describe("BridgeClient watchdog", () => {
-  beforeEach(() => { vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "setTimeout", "Date"] }); });
+  beforeEach(() => { vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "setTimeout", "clearTimeout", "Date"] }); });
   afterEach(() => { vi.useRealTimers(); });
 
   it("watchdog closes socket after 45s of silence", () => {

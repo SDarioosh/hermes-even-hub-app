@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
-import { createCapture } from "../src/audio/capture";
+import { createCapture, PCM_CHUNK_BYTES } from "../src/audio/capture";
 import { audioStart, audioStop } from "../src/protocol";
 
 function fakeBridge() {
@@ -50,17 +50,58 @@ describe("createCapture", () => {
     expect(controlOrder).toBeLessThan(sendOrder);
   });
 
-  it("handleEvent forwards PCM as binary when recording", async () => {
+  it("handleEvent buffers PCM and stop sends it before audio.stop", async () => {
     const bridge = fakeBridge();
     const client = fakeClient();
     const capture = createCapture(bridge, client);
 
     await capture.start();
 
-    const pcm = new Uint8Array([1, 2, 3, 4]);
-    capture.handleEvent({ audioEvent: { audioPcm: pcm } });
+    capture.handleEvent({ audioEvent: { audioPcm: new Uint8Array([1, 2, 3, 4]) } });
+    capture.handleEvent({ audioEvent: { audioPcm: new Uint8Array([5, 6]) } });
+    expect(client.sendBinary).not.toHaveBeenCalled();
 
-    expect(client.sendBinary).toHaveBeenCalledWith(pcm);
+    client.send.mockClear();
+    await capture.stop();
+    expect(client.sendBinary).toHaveBeenCalledTimes(1);
+    expect(Array.from(client.sendBinary.mock.calls[0][0])).toEqual([1, 2, 3, 4, 5, 6]);
+    expect(client.sendBinary.mock.invocationCallOrder[0]).toBeLessThan(client.send.mock.invocationCallOrder[0]);
+    expect(client.send).toHaveBeenCalledWith(audioStop());
+  });
+
+  it("many small frames go out as full chunks, byte for byte", async () => {
+    const bridge = fakeBridge();
+    const client = fakeClient();
+    const capture = createCapture(bridge, client);
+    await capture.start();
+
+    // 100 frames of 320 bytes (10 ms each) = 32000 bytes = 4 full chunks.
+    const sent: number[] = [];
+    for (let i = 0; i < 100; i++) {
+      const frame = new Uint8Array(320).map((_, j) => (i * 320 + j) & 0xff);
+      sent.push(...frame);
+      capture.handleEvent({ audioEvent: { audioPcm: frame } });
+    }
+    expect(client.sendBinary).toHaveBeenCalledTimes(32000 / PCM_CHUNK_BYTES);
+    await capture.stop();
+    expect(client.sendBinary).toHaveBeenCalledTimes(32000 / PCM_CHUNK_BYTES);
+    const got = client.sendBinary.mock.calls.flatMap((c: any[]) => Array.from(c[0] as Uint8Array));
+    expect(got).toEqual(sent);
+  });
+
+  it("a new recording does not carry over audio from the last one", async () => {
+    const bridge = fakeBridge();
+    const client = fakeClient();
+    const capture = createCapture(bridge, client);
+    await capture.start();
+    capture.handleEvent({ audioEvent: { audioPcm: new Uint8Array([9, 9]) } });
+    await capture.stop();
+    client.sendBinary.mockClear();
+    await capture.start();
+    capture.handleEvent({ audioEvent: { audioPcm: new Uint8Array([7]) } });
+    await capture.stop();
+    expect(client.sendBinary).toHaveBeenCalledTimes(1);
+    expect(Array.from(client.sendBinary.mock.calls[0][0])).toEqual([7]);
   });
 
   it("handleEvent ignores events when not recording", () => {
