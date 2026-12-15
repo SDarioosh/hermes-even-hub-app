@@ -2,6 +2,8 @@ import { describe, it, expect } from "vitest";
 import { getTextWidth } from "@evenrealities/pretext";
 import {
   THREAD_BODY_INNER_WIDTH,
+  REPLY_MARK,
+  readingPosition,
   SCROLL_STEPS,
   scrollStepLines,
   THREAD_VIEWPORT_LINES,
@@ -30,7 +32,7 @@ describe("streamToText", () => {
       { kind: "tool", name: "grep", running: true },
     ];
     expect(streamToText(items)).toBe(
-      "> add dark mode\n\n/ terminal ok\n\nAdded it.\n\n/ grep",
+      "> add dark mode\n\n/ terminal ok\n\n● Added it.\n\n/ grep",
     );
   });
   it("renders tool labels when present", () => {
@@ -62,7 +64,7 @@ describe("streamToText", () => {
       { kind: "user", text: "Is the deploy done?" }, { kind: "assistant", text: "Yes, at 3:12." },
       { kind: "user", text: "Any errors?" }, { kind: "assistant", text: "None." },
     ];
-    expect(streamToText(items)).toBe("> Is the deploy done?\n\nYes, at 3:12.\n\n> Any errors?\n\nNone.");
+    expect(streamToText(items)).toBe("> Is the deploy done?\n\n● Yes, at 3:12.\n\n> Any errors?\n\n● None.");
   });
   it("returns empty string for an empty stream", () => {
     expect(streamToText([])).toBe("");
@@ -148,9 +150,10 @@ describe("scrolling", () => {
     } while (at !== 0);
   });
   it("the last screenful doesn't open on a blank separator line either", () => {
-    // 7 lines from the end is the blank line before "> Q2".
+    // Asked, no reply yet: following shows the last screenful. 7 lines from the end is the
+    // blank line before "> Q2", which a screen must not open on.
     const chat: StreamItem[] = [{ kind: "user", text: "Q1" }, { kind: "assistant", text: "A1" },
-      { kind: "user", text: "Q2" }, { kind: "assistant", text: "a\nb\nc\nd" }];
+      { kind: "user", text: "Q2\na\nb\nc\nd\ne" }];
     const w = threadWindow(chat, null);
     expect(w.content.split("\n")[0]).toBe("> Q2");
     expect(w.endLine).toBe(w.totalLines);
@@ -269,18 +272,21 @@ describe("a long reply reads from its first line", () => {
   const total = 42;
   const tail = total - THREAD_VIEWPORT_LINES;
 
-  it("following starts the window at the reply: one screen from its first line", () => {
+  it("following starts the window at the reply: one screen from its first line, marked", () => {
     expect(replyStartLine(items)).toBe(2);
     expect(followStartLine(items)).toBe(2);
     const w = threadWindow(items, null);
     const shown = w.content.split("\n");
-    expect(shown[0]).toBe(lineOf(1));
+    expect(shown[0]).toBe(REPLY_MARK + lineOf(1));
     expect(shown).toHaveLength(THREAD_VIEWPORT_LINES);
   });
 
-  it("a reply that fits under the question just shows the last screenful", () => {
-    const short: StreamItem[] = [{ kind: "user", text: "q" }, { kind: "assistant", text: "a\nb" }];
-    expect(followStartLine(short)).toBe(tailStartLine(4));
+  it("a short reply is opened on too: the screen starts at its dot, not the question above it", () => {
+    const short: StreamItem[] = [...items, { kind: "user", text: "next?" }, { kind: "assistant", text: "a\nb" }];
+    const w = threadWindow(short, null);
+    expect(w.content.split("\n")).toEqual([REPLY_MARK + "a", "b"]);
+    expect(w.endLine).toBe(w.totalLines);
+    expect(followStartLine(short)).toBe(replyStartLine(short));
   });
 
   it("no reply yet (thinking, or a transcript under review): the last screenful", () => {
@@ -323,7 +329,7 @@ describe("every window is one upload", () => {
   it("opens a long reply at its first line, one screen of it", () => {
     const w = threadWindow(stream, null);
     expect(w.startLine).toBeGreaterThan(0);
-    expect(w.content.split("\n")[0]).toMatch(/^Point 1:/);
+    expect(w.content.split("\n")[0]).toMatch(/^● Point 1:/);
     expect(w.endLine - w.startLine).toBe(THREAD_VIEWPORT_LINES);
   });
   it("no window, wherever it is held, is longer than a screen or the byte budget", () => {
@@ -333,5 +339,48 @@ describe("every window is one upload", () => {
       expect(w.content.split("\n").length).toBeLessThanOrEqual(THREAD_VIEWPORT_LINES);
       expect(byteLength(w.content)).toBeLessThan(VIEWPORT_BYTE_BUDGET);
     }
+  });
+});
+
+describe("opening a chat on the latest reply", () => {
+  const older: StreamItem[] = Array.from({ length: 12 }, (_, i) => [
+    { kind: "user" as const, text: `question ${i}` }, { kind: "assistant" as const, text: `answer ${i}\nmore ${i}` },
+  ]).flat();
+  const chatWith = (reply: string): StreamItem[] => [...older, { kind: "user", text: "latest?" }, { kind: "assistant", text: reply }];
+  const lines = (n: number) => Array.from({ length: n }, (_, i) => `r${i + 1}`).join("\n");
+
+  it.each([1, 3, 6, 7, 8, 20, 90])("a %i-line reply: the screen's first line is the reply's dot", (n) => {
+    const w = threadWindow(chatWith(lines(n)), null);
+    expect(w.content.split("\n")[0]).toBe(REPLY_MARK + "r1");
+    expect(w.startLine).toBe(replyStartLine(chatWith(lines(n))));
+    expect(w.content.split("\n").length).toBeLessThanOrEqual(THREAD_VIEWPORT_LINES);
+  });
+
+  it("marks only the first line of a reply, and never an empty one", () => {
+    const text = streamToText([{ kind: "assistant", text: "a\nb\n\nc" }]);
+    expect(text.split("\n").filter((l) => l.startsWith(REPLY_MARK))).toEqual([REPLY_MARK + "a"]);
+    expect(streamToText([{ kind: "assistant", text: "" }])).toBe("");
+  });
+
+  it("still follows the last screenful while the newest message has no reply", () => {
+    const asked: StreamItem[] = [...chatWith(lines(4)), { kind: "user", text: "and now?" }];
+    const w = threadWindow(asked, null);
+    expect(w.content.split("\n").at(-1)).toBe("> and now?");
+    expect(w.endLine).toBe(w.totalLines);
+  });
+
+  it("a short reply: swipe up shows what is above it, swipe down returns to the reply", () => {
+    const chat = chatWith(lines(3));
+    const start = replyStartLine(chat)!;
+    const up = scrollUpLine(chat, null)!;
+    expect(up).toBeLessThan(start);
+    expect(readingPosition(chat, up)).toBeNull(); // the newest lines are still on screen
+    const further = scrollUpLine(chat, up)!;
+    expect(readingPosition(chat, further)?.history).toBe(true);
+    expect(scrollDownLine(chat, up)).toBeNull(); // follow again = back on the reply
+  });
+
+  it("a short reply, scrolled to, has nothing below it so it shows no position", () => {
+    expect(readingPosition(chatWith(lines(3)), null)).toBeNull();
   });
 });

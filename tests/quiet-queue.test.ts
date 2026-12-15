@@ -5,7 +5,7 @@ import { MAX_RECORDING_MS, barText, clock, reduce, type AppState, type StreamIte
 import { parseServer, queueNowMsg, textMsg } from "../src/protocol";
 import { activityLabel, quietThread, threadItems } from "../src/ui/quiet";
 import { SCROLL_STEPS, THREAD_VIEWPORT_LINES, readingPosition, replyStartLine, scrollDownLine, streamToText } from "../src/ui/stream";
-import { positionBar, statusText } from "../src/ui/views";
+import { positionPercent, statusText } from "../src/ui/views";
 import { online } from "./helpers";
 
 const user = (text: string): StreamItem => ({ kind: "user", text });
@@ -169,7 +169,7 @@ describe("long replies in the status bar", () => {
     const at = readingPosition(reply, 12)!;
     expect(at.history).toBe(false);
     expect(at.fraction).toBeCloseTo((12 + VIEW - 2) / 40);
-    expect(statusText({ ...s, scrollLine: 12 })).toBe("ready · [####------] 42%");
+    expect(statusText({ ...s, scrollLine: 12 })).toBe("ready · 42%");
   });
   it("a long chat before the reply doesn't push the reading position up", () => {
     const older: StreamItem[] = Array.from({ length: 30 }, (_, i) => [user(`old ${i}`), said(`older answer ${i}`)]).flat();
@@ -184,12 +184,12 @@ describe("long replies in the status bar", () => {
     const at = readingPosition(reply, 0)!;
     expect(at.history).toBe(true);
     expect(at.fraction).toBeCloseTo(VIEW / 42);
-    expect(statusText({ ...s, scrollLine: 0 })).toBe("ready · history [#---------] 16%");
+    expect(statusText({ ...s, scrollLine: 0 })).toBe("ready · history 16%");
   });
-  it("the bar is never full or empty before the text ends", () => {
-    expect(positionBar(0)).toBe("[#---------] 1%");
-    expect(positionBar(0.999)).toBe("[#########-] 99%");
-    expect(positionBar(0.5)).toBe("[#####-----] 50%");
+  it("the percentage is never 0 or 100 before the text ends", () => {
+    expect(positionPercent(0)).toBe("1%");
+    expect(positionPercent(0.999)).toBe("99%");
+    expect(positionPercent(0.5)).toBe("50%");
   });
   it("reading down a reply only ever moves the bar forward, and ends with no bar", () => {
     let at: number | null = replyStartLine(reply);
@@ -206,11 +206,11 @@ describe("long replies in the status bar", () => {
     expect(statusText({ ...s, scrollLine: at })).toBe("ready");
   });
   it("shows nothing while recording or reviewing", () => {
-    expect(statusText({ ...s, phase: "recording", scrollLine: 12 })).not.toMatch(/\[#/);
+    expect(statusText({ ...s, phase: "recording", scrollLine: 12 })).not.toMatch(/%/);
   });
   it("still fits the one-line bar next to a long notice", () => {
     expect(getTextWidth(statusText({ ...s, scrollLine: 0, notice: "x".repeat(200) }))).toBeLessThanOrEqual(568);
-    expect(statusText({ ...s, scrollLine: 0, notice: "x".repeat(200) })).toMatch(/\] 16%$/);
+    expect(statusText({ ...s, scrollLine: 0, notice: "x".repeat(200) })).toMatch(/ 16%$/);
   });
 });
 
